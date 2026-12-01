@@ -163,16 +163,12 @@ export default function Study2Page() {
     let finalParticipant = participantRef.current;
 
     if (updatedInfo && finalParticipant) {
-      setUserAge(updatedInfo.age);
-      setUserOccupation(updatedInfo.occupation);
-
       finalParticipant = {
         ...finalParticipant,
         gender: updatedInfo.gender || finalParticipant.gender,
         birthYear: String(new Date().getFullYear() - updatedInfo.age),
         occupation: updatedInfo.occupation,
       };
-      setParticipant(finalParticipant);
       participantRef.current = finalParticipant;
     }
 
@@ -193,8 +189,6 @@ export default function Study2Page() {
       submittedAt: new Date().toISOString(),
     };
 
-    setCompletedExperimentData(experimentData);
-
     try {
       await fetch('/api/submit', {
         method: 'POST',
@@ -205,6 +199,7 @@ export default function Study2Page() {
       console.error('Submit API error:', e);
     }
 
+    setCompletedExperimentData(experimentData);
     setCurrentStep('complete');
   };
 

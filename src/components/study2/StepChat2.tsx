@@ -161,6 +161,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hasInitializedRef = useRef<boolean>(false);
 
   // Timer
   useEffect(() => {
@@ -188,8 +189,10 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     showCustomWorry,
   ]);
 
-  // Initial Greeting Setup
+  // Initial Greeting Setup (run strictly once so prop updates never reset chat)
   useEffect(() => {
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
     const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     if (currentTiming === 'pre') {
