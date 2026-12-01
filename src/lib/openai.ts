@@ -87,6 +87,8 @@ export async function callOpenAIWithRotation(
           messages,
           temperature,
           max_tokens: maxTokens,
+          presence_penalty: 0.4,
+          frequency_penalty: 0.2,
         }),
         signal: controller.signal,
       });

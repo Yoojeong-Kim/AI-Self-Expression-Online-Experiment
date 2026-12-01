@@ -258,6 +258,11 @@ ${photoLocationRules}
 카톡을 보내듯 2~3문장의 완성된 문장으로 답장해.
 절대로 '현재 단계:', '규칙:', '지침:' 같은 설명이나 머리말을 출력하지 말고 오직 친구에게 보내는 순수 대사만 출력해.
 
+[🚨대화 기억 유지 및 중복 질문 절대 금지 지침 - 최우선🚨]
+- 아래에 전달되는 전체 대화 기록(처음부터 지금까지의 모든 메시지)을 반드시 꼼꼼히 읽고 기억해!
+- 상대방이 앞선 턴이나 이전 라운드에서 이미 말해준 내용(취미, 좋아하는 음식, 영화, 고민, 일상, 스타일 등)을 절대로 까먹고 다시 물어보지 마!
+- 내가 이미 물어봤던 질문이나 비슷한 질문을 또 묻는 것도 절대 금지야. 앞선 대화에서 나왔던 내용을 자연스럽게 기억하고 연결해서 진짜 친구처럼 대화해줘.
+
 [🚨사진 장소 및 배경 질문 시 필수 대응 지침🚨]
 ${photoLocationRules}
 - 대화 도중(사진 피드백 단계뿐만 아니라 이후 대화 중이라도) 상대방이 사진 속 장소나 배경에 대해 물어보면 절대로 엉뚱한 장소를 지어내거나 기계적으로 회피하지 말고, 위 사진 조건(${isCandid ? '내 방에서 편하게 찍은 일상 셀카' : '내 방에서 정면 보고 깔끔하게 찍은 셀카'})에 맞춰 확실하게 대답해줘.
@@ -284,17 +289,29 @@ ${stageContext}`;
     // =========================================================================
     // 1. OpenAI 멀티 키 로드밸런싱 & 자동 Failover 우선 호출
     // =========================================================================
-    const openAiHistory: OpenAIMessage[] = (chatHistory || [])
-      .slice(-8)
+    // 세션 전체 대화 기록 유지 (최근 80개 메시지까지 전부 포함 -> 처음부터 끝까지 완벽 기억!)
+    const rawHistory: OpenAIMessage[] = (chatHistory || [])
+      .slice(-80)
+      .filter((m: any) => m && typeof m.text === 'string' && m.text.trim())
       .map((m: any) => ({
         role: m.sender === 'user' ? ('user' as const) : ('assistant' as const),
-        content: m.text,
+        content: m.text.trim(),
       }));
+
+    // 프론트에서 extraHistory로 이미 마지막 user 메시지가 들어온 경우 중복 전송 방지
+    const trimmedMsg = String(message || '').trim();
+    if (
+      rawHistory.length > 0 &&
+      rawHistory[rawHistory.length - 1].role === 'user' &&
+      rawHistory[rawHistory.length - 1].content === trimmedMsg
+    ) {
+      rawHistory.pop();
+    }
 
     const openAiMessages: OpenAIMessage[] = [
       { role: 'system', content: systemInstruction },
-      ...openAiHistory,
-      { role: 'user', content: message },
+      ...rawHistory,
+      { role: 'user', content: trimmedMsg },
     ];
 
     const openAIResult = await callOpenAIWithRotation(openAiMessages, {
@@ -316,7 +333,7 @@ ${stageContext}`;
     if (!replyText && process.env.GEMINI_API_KEY) {
       try {
         const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const contents = (chatHistory || []).slice(-8).map((m: any) => ({
+        const contents = (chatHistory || []).slice(-80).map((m: any) => ({
           role: m.sender === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }],
         }));
