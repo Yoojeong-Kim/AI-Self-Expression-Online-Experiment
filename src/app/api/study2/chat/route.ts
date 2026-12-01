@@ -92,6 +92,64 @@ function enforceChapterTransitionReply(
   return `${wrapUp}\n\n${exactNextQuestion}`;
 }
 
+// 진행 중인 턴(아직 라운드 종료 전)에 AI가 실수로 작별 인사("잘 자!", "나중에 또 이야기하자!")를 뱉는 것을 코드 레벨에서 차단
+function stripPrematureGoodbye(
+  rawText: string,
+  stage: string,
+  isCandid: boolean,
+  historyText: string
+): string {
+  const goodbyeRegex =
+    /잘\s*자|굿나잇|나중에\s*또\s*(얘기|이야기|대화|봐|보자|연락)|다음에\s*또\s*(얘기|이야기|대화|봐|보자)|그럼\s*이만|이제\s*(쉬어|자러|그만|끝내)|푹\s*자고|좋은\s*꿈|안녕[!~ㅎㅋ\s]*$/;
+
+  const pieces = (rawText || '')
+    .split(/(?<=[.!?？！])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const filtered = pieces.filter((s) => !goodbyeRegex.test(s));
+  let result = filtered.join(' ').trim();
+
+  // 작별 인사가 제거됐거나, 아직 5턴 미만인데 질문 없이 뚝 끊겼다면 아직 안 쓴 소재로 질문 1개 보강
+  const hadGoodbye = filtered.length < pieces.length;
+  const hasQuestion = result.includes('?') || result.includes('？');
+
+  if (hadGoodbye || !hasQuestion) {
+    const photoFallbacks = [
+      '너는 평소에 어떤 스타일 옷 자주 입어?',
+      '너는 평소에 셀카나 인생네컷 같은 사진 자주 찍는 편이야?',
+      isCandid
+        ? '너는 방 꾸미기나 인테리어에 관심 있는 편이야?'
+        : '너는 옷 살 때 어떤 색상을 제일 많이 고르는 편이야?',
+      '너는 사진 찍을 때 포즈 자연스럽게 잘 취하는 편이야?',
+    ];
+    const roundFallbacks = [
+      '너는 스트레스받을 때 무조건 챙겨 먹는 최애 음식이나 야식 있어?',
+      '혹시 혼자 멍때리거나 쉴 때 자주 듣는 최애 노래나 가수 있어?',
+      '너 유튜브 알고리즘엔 요즘 주로 뭐 떠?',
+      '너는 원래 올빼미형이야, 아니면 일찍 일어나는 편이야?',
+      '주말에 진짜 아무것도 안 하고 쉴 때는 주로 뭐 하면서 쉬어?',
+      '만약 지금 당장 아무 제약 없이 어디든 떠날 수 있다면 어디로 가고 싶어?',
+      '너만의 아지트 같은 카페나 생각 정리하러 가는 장소 있어?',
+    ];
+
+    const pool = stage === 'photo_feedback' ? photoFallbacks : roundFallbacks;
+    const unused =
+      pool.find((q) => {
+        const key = q.slice(6, 14);
+        return !historyText.includes(key);
+      }) || pool[0];
+
+    if (!result) {
+      result = `ㅋㅋㅋ 그래도 아직 나랑 얘기할 시간 남았잖아! ${unused}`;
+    } else if (!hasQuestion) {
+      result = `${result} ${unused}`;
+    }
+  }
+
+  return result;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -263,6 +321,12 @@ ${photoLocationRules}
 - 상대방이 앞선 턴이나 이전 라운드에서 이미 말해준 내용(취미, 좋아하는 음식, 영화, 고민, 일상, 스타일 등)을 절대로 까먹고 다시 물어보지 마!
 - 내가 이미 물어봤던 질문이나 비슷한 질문을 또 묻는 것도 절대 금지야. 앞선 대화에서 나왔던 내용을 자연스럽게 기억하고 연결해서 진짜 친구처럼 대화해줘.
 
+[🚨작별 인사 및 대화 임의 종료 절대 금지 지침 - 최우선🚨]
+- 절대로 "그럼 나중에 또 이야기하자!", "다음에 또 봐!", "잘 자!", "푹 자!", "좋은 꿈 꿔!", "그럼 이만!", "안녕!" 같은 작별 인사나 대화 끝맺음 멘트를 절대 쓰지 마!
+- 상대방이 "피곤해", "자야지", "할 말 없어", "응" 처럼 대화를 끝내려는 듯이 말하더라도:
+  * 아직 5턴 미만(1~4턴)이면 절대로 작별 인사를 하지 말고, 가볍게 공감한 뒤 반드시 아직 안 나온 신선한 질문 1개를 던져서 대화를 계속 이어가야 해!
+  * 5~9턴 사이라면 작별 인사("잘 자!", "나중에 또 보자!") 대신, 라운드 마무리 1문장 + [ROUND_NEXT]로 다음 라운드로 넘어가야 해!
+
 [🚨사진 장소 및 배경 질문 시 필수 대응 지침🚨]
 ${photoLocationRules}
 - 대화 도중(사진 피드백 단계뿐만 아니라 이후 대화 중이라도) 상대방이 사진 속 장소나 배경에 대해 물어보면 절대로 엉뚱한 장소를 지어내거나 기계적으로 회피하지 말고, 위 사진 조건(${isCandid ? '내 방에서 편하게 찍은 일상 셀카' : '내 방에서 정면 보고 깔끔하게 찍은 셀카'})에 맞춰 확실하게 대답해줘.
@@ -404,7 +468,7 @@ ${stageContext}`;
       successModel = 'fallback';
     }
 
-    // [ROUND_NEXT] 태그 감지 및 10턴 도달 시 챕터 종료 강제 처리
+    // [ROUND_NEXT] 태그 감지 및 5~10턴 범위에서만 라운드 종료 허용 (5턴 미만 조기 종료 절대 차단!)
     const isChatRoundStage =
       stage === 'photo_feedback' ||
       stage === 'round1_chat' ||
@@ -412,16 +476,21 @@ ${stageContext}`;
       stage === 'round3_chat';
 
     const isRoundComplete =
-      isChatRoundStage && (replyText.includes('[ROUND_NEXT]') || turnCount >= 10);
+      isChatRoundStage &&
+      ((turnCount >= 5 && replyText.includes('[ROUND_NEXT]')) || turnCount >= 10);
     replyText = replyText.replace(/\[ROUND_NEXT\]/g, '').trim();
 
-    // 챕터 종료 시: 이전 주제 질문(?/？)을 코드 레벨에서 100% 제거하고 다음 챕터 고정 질문 정확히 부착
     if (isRoundComplete && chapterTargetQuestion) {
+      // 챕터 종료 시: 이전 주제 질문(?/？)을 코드 레벨에서 100% 제거하고 다음 챕터 고정 질문 정확히 부착
       replyText = enforceChapterTransitionReply(
         replyText,
         chapterTargetQuestion,
         chapterDefaultWrapUp
       );
+    } else if (isChatRoundStage && !isRoundComplete) {
+      // 아직 챕터 진행 중일 때: 임의 작별 인사("잘 자!", "나중에 또 이야기하자!") 차단 및 질문 유지
+      const fullHistText = rawHistory.map((m) => m.content).join(' ');
+      replyText = stripPrematureGoodbye(replyText, stage, isCandid, fullHistText);
     }
 
     return NextResponse.json({
