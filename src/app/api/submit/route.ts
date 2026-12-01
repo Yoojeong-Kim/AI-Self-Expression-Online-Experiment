@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-const DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwRFqczd1rreIROtf1ZQE6atIVSSoNArbLzwNEgGTWvlyMs1o1TvAR-KG0-qB0_E48j/exec';
+const DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxqJ_y0JpReoIAJBTbnS7CoxHoh3ZAmoj1F82GA2Qxf4U3zwLQWLZFGNA4yKUMGLLzGjA/exec';
 
 const CONDITION_ORDER = [
   'posed_pre_female',
