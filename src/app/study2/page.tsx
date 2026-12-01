@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { StepInstructions2 } from '@/components/study2/StepInstructions2';
 import { StepChat2 } from '@/components/study2/StepChat2';
-import { StepSurvey } from '@/components/StepSurvey';
-import { StepComplete } from '@/components/StepComplete';
-import { Language, Step, ParticipantInfo, ChatMessage, SurveyResponse, ExperimentData, ImageType, DisclosureTiming } from '@/types/experiment';
+import { StepComplete2 } from '@/components/study2/StepComplete2';
+import { Language, ParticipantInfo, ChatMessage, ExperimentData, ImageType, DisclosureTiming } from '@/types/experiment';
+
+type Study2Step = 'instructions' | 'chat' | 'complete';
 
 // 8가지 조건 분기 정의 (자극물 A/B x 타이밍 pre/mid x 성별 female/male)
 const ALL_8_CONDITIONS = [
@@ -56,36 +57,35 @@ function parseStudy2Condition(condParam: string, genderParam: string) {
 
 export default function Study2Page() {
   const [mounted, setMounted] = useState<boolean>(false);
-  const [language, setLanguage] = useState<Language>('ko');
-  // 1, 2, 3 대화 진행 안내 후 시작하기 누르면 채팅방 입장
-  const [currentStep, setCurrentStep] = useState<Step>('instructions');
+  const [language] = useState<Language>('ko');
+  // 사전 안내 -> 대화 -> 종료 안내 (엠브레인 복귀 안내)
+  const [currentStep, setCurrentStep] = useState<Study2Step>('instructions');
 
   const [participant, setParticipant] = useState<ParticipantInfo | null>(null);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [totalChatSeconds, setTotalChatSeconds] = useState<number>(0);
-  const [surveyResponses, setSurveyResponses] = useState<SurveyResponse>({});
-  const [startedAt, setStartedAt] = useState<string>('');
   const [completedExperimentData, setCompletedExperimentData] = useState<ExperimentData | null>(null);
-  
+  const [returnUrl, setReturnUrl] = useState<string>('');
+
   // Custom demographics for Study 2
   const [userAge, setUserAge] = useState<number>(21);
   const [userOccupation, setUserOccupation] = useState<string>('대학(원)생');
 
   const participantRef = React.useRef<ParticipantInfo | null>(null);
-  const chatMessagesRef = React.useRef<ChatMessage[]>([]);
-  const totalChatSecondsRef = React.useRef<number>(0);
   const startedAtRef = React.useRef<string>('');
 
   useEffect(() => {
     setMounted(true);
     const now = new Date().toISOString();
-    setStartedAt(now);
     startedAtRef.current = now;
 
     const urlParams = new URLSearchParams(window.location.search);
     const condParam = (urlParams.get('cond') || urlParams.get('c') || '').trim();
-    const pidParam = (urlParams.get('pid') || urlParams.get('id') || '').trim();
+    const pidParam = (urlParams.get('pid') || urlParams.get('id') || urlParams.get('panel_id') || '').trim();
     const genderParam = (urlParams.get('gender') || urlParams.get('g') || '').trim();
+    const returnUrlParam = (urlParams.get('return_url') || urlParams.get('returnUrl') || urlParams.get('redirect') || '').trim();
+
+    if (returnUrlParam) {
+      setReturnUrl(returnUrlParam);
+    }
 
     const parsed = parseStudy2Condition(condParam, genderParam);
     const randomId = pidParam || ('S2_' + Math.random().toString(36).substring(2, 8).toUpperCase());
@@ -106,46 +106,36 @@ export default function Study2Page() {
     participantRef.current = pInfo;
   }, []);
 
-  // 1. 대화 완료 시 (채팅 내 1단계 기본 대화에서 입력한 직업·나이 반영)
-  const handleChatFinish = (
+  // 대화 완료 시 즉시 채팅 로그를 구글 스프레드시트에 저장하고 종료 안내 화면으로 이동
+  const handleChatFinish = async (
     totalSeconds: number,
     messages: ChatMessage[],
     updatedInfo?: { gender: string; age: number; occupation: string }
   ) => {
-    setTotalChatSeconds(totalSeconds);
-    setChatMessages(messages);
-    totalChatSecondsRef.current = totalSeconds;
-    chatMessagesRef.current = messages;
+    let finalParticipant = participantRef.current;
 
-    if (updatedInfo && participantRef.current) {
+    if (updatedInfo && finalParticipant) {
       setUserAge(updatedInfo.age);
       setUserOccupation(updatedInfo.occupation);
 
-      const updated: ParticipantInfo = {
-        ...participantRef.current,
-        gender: updatedInfo.gender || participantRef.current.gender,
+      finalParticipant = {
+        ...finalParticipant,
+        gender: updatedInfo.gender || finalParticipant.gender,
         birthYear: String(new Date().getFullYear() - updatedInfo.age),
         occupation: updatedInfo.occupation,
       };
-      setParticipant(updated);
-      participantRef.current = updated;
+      setParticipant(finalParticipant);
+      participantRef.current = finalParticipant;
     }
 
-    setCurrentStep('survey');
-  };
-
-  // 2. 설문 완료 및 데이터 저장 (/api/submit 구글 시트 연동)
-  const handleSurveyComplete = async (responses: SurveyResponse) => {
-    setSurveyResponses(responses);
-
-    if (!participantRef.current) return;
+    if (!finalParticipant) return;
 
     const experimentData: ExperimentData = {
-      participant: participantRef.current,
-      language: language,
-      totalChatSeconds: totalChatSecondsRef.current,
-      chatMessages: chatMessagesRef.current,
-      surveyResponses: responses,
+      participant: finalParticipant,
+      language,
+      totalChatSeconds: totalSeconds,
+      chatMessages: messages,
+      surveyResponses: {},
       startedAt: startedAtRef.current,
       submittedAt: new Date().toISOString(),
     };
@@ -185,12 +175,12 @@ export default function Study2Page() {
       }
     >
       <main className={currentStep === 'chat' ? 'w-full h-full flex items-center justify-center' : 'flex-1 flex items-center justify-center py-6 sm:py-10'}>
-        {/* Step 0: Instructions (1, 2, 3 안내 후 대화 시작) */}
+        {/* Step 1: 사전 안내 */}
         {currentStep === 'instructions' && (
           <StepInstructions2 onStart={() => setCurrentStep('chat')} />
         )}
 
-        {/* Step 1: Interactive Turn-based & Button Chat */}
+        {/* Step 2: AI 채팅 */}
         {currentStep === 'chat' && (
           <StepChat2
             language={language}
@@ -203,21 +193,11 @@ export default function Study2Page() {
           />
         )}
 
-        {/* Step 2: Main Survey */}
-        {currentStep === 'survey' && (
-          <StepSurvey
-            language={language}
-            group={participant.group}
-            gender={participant.gender}
-            onSubmitSurvey={handleSurveyComplete}
-          />
-        )}
-
-        {/* Step 3: Completion */}
+        {/* Step 3: 종료 안내 (엠브레인 설문 복귀 안내) */}
         {currentStep === 'complete' && completedExperimentData && (
-          <StepComplete
-            language={language}
+          <StepComplete2
             experimentData={completedExperimentData}
+            returnUrl={returnUrl}
           />
         )}
       </main>

@@ -7,9 +7,9 @@ const DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwRFqczd1rre
 export async function POST(req: NextRequest) {
   try {
     const experimentData = await req.json();
-    // Always use the verified v5.0 Google Apps Script URL (61 columns with m2_self_4 mapping)
-    // Never fall back to stale environment variables from previous deployments
-    const googleAppsScriptUrl = DEFAULT_SHEETS_URL;
+    // Avoid stale legacy GOOGLE_SHEETS_WEBAPP_URL; allow optional STUDY2_SHEETS_WEBAPP_URL override
+    const googleAppsScriptUrl =
+      (process.env.STUDY2_SHEETS_WEBAPP_URL || '').trim() || DEFAULT_SHEETS_URL;
 
     // 1. Local JSON backup
     try {
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
       console.warn('Backup error:', fsErr);
     }
 
-    // 2. Format payload for Google Spreadsheet
+    // 2. Format payload for Google Spreadsheet (Chat-only: no survey response columns)
     const p = experimentData.participant;
     const msgs = experimentData.chatMessages || [];
     const formattedChatLog = msgs
@@ -38,19 +38,13 @@ export async function POST(req: NextRequest) {
       image_type: p.imageType || p.group || 'A',
       timing: p.timing || 'mid',
       group: p.group || p.imageType || 'A',
-      language: experimentData.language,
-      gender: p.gender,
-      birthYear: p.birthYear,
-      occupation: p.occupation,
-      gender_pre: p.gender,
-      birthYear_pre: p.birthYear,
-      occupation_pre: p.occupation,
-      has_ai_experience: p.hasAiExperience || 'yes',
+      language: experimentData.language || 'ko',
+      gender: p.gender || '',
+      birthYear: p.birthYear || '',
+      occupation: p.occupation || '',
       total_chat_seconds: experimentData.totalChatSeconds || 0,
       chat_message_count: msgs.length,
       full_chat_log: formattedChatLog,
-      // Dynamic survey responses from StepSurvey (M1, M2, DVs, Manipulation Checks, Control Vars, Traits)
-      ...experimentData.surveyResponses
     };
 
     let sheetsSuccess = false;
@@ -78,7 +72,7 @@ export async function POST(req: NextRequest) {
       success: true,
       sheetsSynced: sheetsSuccess,
       message: sheetsMessage,
-      participantId: p.id
+      participantId: p.id,
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Language, ImageType, DisclosureTiming, ChatMessage } from '@/types/experiment';
 import { getStimulusImageUrl } from '@/data/stimuli';
-import { ArrowUp, ArrowRight, CheckCircle2, RotateCcw } from 'lucide-react';
+import { ArrowUp, ArrowRight, CheckCircle2, RotateCcw, Loader2 } from 'lucide-react';
 
 interface StepChat2Props {
   language: Language;
@@ -16,7 +16,7 @@ interface StepChat2Props {
     totalSeconds: number,
     messages: ChatMessage[],
     updatedInfo?: { gender: string; age: number; occupation: string }
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 // 1단계 기본 대화: 직업 선택지 5종 (+ 기타 직접 입력 = 총 6개)
@@ -142,6 +142,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isFinishing, setIsFinishing] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   const [flowStep, setFlowStep] = useState<string>(
@@ -540,8 +541,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       } else if (flowStep === 'mid_photo_chat' && isComplete) {
         const finalText = formatRoundTransitionReply(
           aiReply,
-          '오늘 나랑 나눈 대화가 어땠는지 다음 화면에서 솔직하게 들려줄래?',
-          ['솔직하게 들려줄래', '다음 화면', '설문']
+          '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?',
+          ['솔직하게 들려줄래', '이어지는 설문', '다음 화면', '설문']
         );
         const combinedCompleteMsg: ChatMessage = {
           id: 'ai-complete-mid-' + Date.now(),
@@ -661,8 +662,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
         } else {
           aiReply = formatRoundTransitionReply(
             aiReply,
-            '오늘 나랑 나눈 대화가 어땠는지 다음 화면에서 솔직하게 들려줄래?',
-            ['솔직하게 들려줄래', '다음 화면']
+            '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?',
+            ['솔직하게 들려줄래', '이어지는 설문', '다음 화면', '설문']
           );
           const completeMsg: ChatMessage = {
             id: 'ai-complete-pre-' + Date.now(),
@@ -1264,17 +1265,33 @@ export const StepChat2: React.FC<StepChat2Props> = ({
           <div className="pt-1">
             <button
               type="button"
-              onClick={() =>
-                onFinishChat(elapsedSeconds, messages, {
-                  gender: userGender,
-                  age: chatAge,
-                  occupation: chatOccupation || '대학(원)생',
-                })
-              }
-              className="w-full py-3 px-5 rounded-full bg-[#0d0d0d] hover:bg-neutral-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
+              disabled={isFinishing}
+              onClick={async () => {
+                if (isFinishing) return;
+                setIsFinishing(true);
+                try {
+                  await onFinishChat(elapsedSeconds, messages, {
+                    gender: userGender,
+                    age: chatAge,
+                    occupation: chatOccupation || '대학(원)생',
+                  });
+                } finally {
+                  setIsFinishing(false);
+                }
+              }}
+              className="w-full py-3 px-5 rounded-full bg-[#0d0d0d] hover:bg-neutral-800 disabled:bg-neutral-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
             >
-              <span>대화 완료! 다음 설문으로 이동하기</span>
-              <ArrowRight className="w-4 h-4" />
+              {isFinishing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>대화 내용 저장 중...</span>
+                </>
+              ) : (
+                <>
+                  <span>대화 완료하기</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </div>
         )}

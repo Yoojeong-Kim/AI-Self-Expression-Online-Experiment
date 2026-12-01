@@ -60,10 +60,10 @@ export const StepInstructions2: React.FC<StepInstructions2Props> = ({ onStart })
             </div>
             <div className="space-y-0.5">
               <h4 className="text-xs sm:text-sm font-bold text-[#0d0d0d]">
-                대화 후 설문 이동
+                대화 후 엠브레인 설문 완료
               </h4>
               <p className="text-xs sm:text-[13px] text-neutral-600 leading-relaxed">
-                약 5분간의 대화가 끝나면, 대화 경험에 대한 짧은 설문 화면으로 이동합니다.
+                약 5분간의 대화가 끝나면, 엠브레인 페이지로 돌아가 설문을 완료해 주세요.
               </p>
             </div>
           </div>

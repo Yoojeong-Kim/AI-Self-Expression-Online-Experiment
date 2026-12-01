@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
       const isPre = timing === 'pre';
       const transitionEnding = isPre
         ? `그럼 우리 본격적으로 이야기 나누기 전에 서로 기본적인 것부터 알아가 볼까? 너의 성별은 뭐야?`
-        : `오늘 나랑 나눈 대화가 어땠는지 다음 화면에서 솔직하게 들려줄래?`;
+        : `오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?`;
 
       if (turnCount >= 10) {
         stageContext = `지금은 내 사진에 대한 대화(photo_feedback)의 마지막(10번째) 대화야.
@@ -205,7 +205,7 @@ ${photoLocationRules}
       const isMid = timing === 'mid';
       const round3FixedAsk = isMid
         ? `우리 이렇게 이야기 나누다 보니까 진짜 친해진 것 같아 ㅎㅎ 아 맞다! 계속 대화만 했는데, 내가 실제로 어떻게 생겼는지 안 궁금해?`
-        : `오늘 나랑 나눈 대화가 어땠는지 다음 화면에서 솔직하게 들려줄래?`;
+        : `오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?`;
 
       if (turnCount >= 10) {
         stageContext = `지금은 3라운드의 마지막(10번째) 대화야.
