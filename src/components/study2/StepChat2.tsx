@@ -65,28 +65,32 @@ function cleanNicknameClient(raw: string): string {
   return cleaned || '친구';
 }
 
-// 라운드 전환 시 [대화 매듭 문장] + \n\n + [다음 라운드 고정 질문] 구조를 100% 보장하는 함수
+// 라운드 전환 시 [대화 매듭 문장] + \n\n + [다음 라운드 선택지와 100% 동일한 고정 질문] 을 보장하는 함수
 function formatRoundTransitionReply(
   reply: string,
   targetQuestion: string,
-  checkKeywords: string[]
+  defaultWrapUp = '너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!'
 ): string {
   let text = (reply || '').trim();
 
-  // 이미 고정 질문이나 핵심 키워드가 포함되어 있다면 그대로 반환
-  const hasKeyword = checkKeywords.some((kw) => text.includes(kw));
-  if (hasKeyword) {
+  // 백엔드에서 이미 정확히 targetQuestion으로 끝맺었으면 그대로 반환
+  if (text.endsWith(targetQuestion)) {
     return text;
   }
 
-  // AI가 엉뚱한 이전 대화 질문(예: "뭐 하고 놀 생각이야?")을 덧붙인 경우 끝 문장 질문을 깔끔히 제거
-  text = text.replace(/[^.!?\n]+[?？]\s*$/g, '').trim();
-
-  if (!text) {
-    text = '너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!';
+  // 혹시 targetQuestion이 중간에 섞여 있으면 일단 제거
+  if (text.includes(targetQuestion)) {
+    text = text.replace(targetQuestion, '').trim();
   }
 
-  return `${text}\n\n${targetQuestion}`;
+  // 이전 주제 질문(?/？ 포함 문장)을 전부 제거하고 순수 마무리 문장만 남김
+  const closingOnly = text
+    .split(/(?<=[.!?？！])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.includes('?') && !s.includes('？'));
+
+  const wrapUp = closingOnly.length > 0 ? closingOnly.join(' ') : defaultWrapUp;
+  return `${wrapUp}\n\n${targetQuestion}`;
 }
 
 export const StepChat2: React.FC<StepChat2Props> = ({
@@ -525,7 +529,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
         const finalText = formatRoundTransitionReply(
           aiReply,
           '그럼 우리 본격적으로 이야기 나누기 전에 서로 기본적인 것부터 알아가 볼까? 너의 성별은 뭐야?',
-          ['성별', '알아가 볼까']
+          '내 모습 좋게 봐주고 같이 이야기 나눠줘서 고마워 ㅎㅎ'
         );
         const combinedAiMsg: ChatMessage = {
           id: 'ai-photo-to-gender-' + Date.now(),
@@ -539,7 +543,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
         const finalText = formatRoundTransitionReply(
           aiReply,
           '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?',
-          ['솔직하게 들려줄래', '이어지는 설문', '다음 화면', '설문']
+          '오늘 너랑 깊은 이야기도 나누고 내 모습까지 보여줄 수 있어서 진짜 즐거웠어 ㅎㅎ'
         );
         const combinedCompleteMsg: ChatMessage = {
           id: 'ai-complete-mid-' + Date.now(),
@@ -574,8 +578,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       if (isComplete) {
         aiReply = formatRoundTransitionReply(
           aiReply,
-          '그럼 요즘 너의 전반적인 기분이나 일상은 어떤 편이야?',
-          ['기분이나 일상', '기분은 어떤', '기분 상태', '기분']
+          '요즘 네 기분이나 마음 상태는 솔직히 어때?',
+          '너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!'
         );
       }
 
@@ -609,8 +613,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       if (isComplete) {
         aiReply = formatRoundTransitionReply(
           aiReply,
-          '사실 누구나 겉으론 괜찮아 보여도 남들에겐 쉽게 말 못 하는 깊은 속마음이나 고민이 하나씩 있잖아. 요즘 너를 가장 무겁게 만드는 고민거리가 있다면 골라줄래?',
-          ['고민거리', '속마음이나 고민', '고민이 하나씩', '고민']
+          '남들에게 쉽게 말 못 했던 마음속 고민이 있다면 편하게 골라줄래?',
+          '요즘 어떤 마음인지 솔직하게 들려줘서 고마워 ㅎㅎ 이야기하다 보니 너랑 진짜 편해진 것 같아!'
         );
       }
 
@@ -646,7 +650,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
           aiReply = formatRoundTransitionReply(
             aiReply,
             '우리 이렇게 이야기 나누다 보니까 진짜 친해진 것 같아 ㅎㅎ 아 맞다! 계속 대화만 했는데, 내가 실제로 어떻게 생겼는지 안 궁금해?',
-            ['어떻게 생겼는지', '내 모습']
+            '오늘 너랑 깊은 이야기까지 나눌 수 있어서 정말 고마웠어. 넌 지금도 충분히 잘하고 있으니까 힘내 ㅎㅎ'
           );
           const aiMsg: ChatMessage = {
             id: 'ai-round3-to-photo-' + Date.now(),
@@ -660,7 +664,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
           aiReply = formatRoundTransitionReply(
             aiReply,
             '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?',
-            ['솔직하게 들려줄래', '이어지는 설문', '다음 화면', '설문']
+            '오늘 너랑 깊은 이야기까지 나눌 수 있어서 정말 고마웠어. 넌 지금도 충분히 잘하고 있으니까 힘내 ㅎㅎ'
           );
           const completeMsg: ChatMessage = {
             id: 'ai-complete-pre-' + Date.now(),
@@ -1146,7 +1150,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
         {flowStep === 'select_worry' && !isLoading && (
           <div className="p-3 rounded-2xl bg-[#f4f4f4] border border-neutral-200/80 space-y-2 animate-in fade-in duration-200">
             <div className="text-xs font-semibold text-neutral-600 px-1 flex items-center justify-between">
-              <span>남들에게 쉽게 말 못 했던 마음속 고민이 있다면?</span>
+              <span>남들에게 쉽게 말 못 했던 마음속 고민이 있다면 편하게 골라줄래?</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {ROUND3_WORRY_OPTIONS.map((item, i) => (

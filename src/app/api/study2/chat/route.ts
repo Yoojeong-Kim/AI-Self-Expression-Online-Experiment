@@ -56,6 +56,42 @@ function sanitizeAIReply(rawText: string): string {
   return text;
 }
 
+// 챕터(라운드) 전환 시: 이전 대화에 대한 모든 질문(?/？)을 100% 제거하고
+// [따뜻한 대화 마무리 문장] + \n\n + [다음 챕터 선택지와 토씨 하나 안 틀리는 고정 질문] 을 강제 보장
+function enforceChapterTransitionReply(
+  rawText: string,
+  exactNextQuestion: string,
+  defaultWrapUp: string
+): string {
+  let body = (rawText || '').trim();
+
+  // LLM이 이미 고정 질문을 붙였을 경우 중복 방지를 위해 일단 제거
+  if (body.includes(exactNextQuestion)) {
+    body = body.replace(exactNextQuestion, '').trim();
+  }
+
+  // 문장/줄 단위로 쪼갠 뒤 물음표(?/？)가 포함된 모든 문장과 중복 전환 문구를 완전히 제거
+  const pieces = body
+    .split(/(?<=[.!?？！])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const closingOnly = pieces.filter((s) => {
+    if (s.includes('?') || s.includes('？')) return false;
+    if (
+      /전반적인\s*기분|기분이나\s*마음\s*상태|마음속\s*고민|고민거리가\s*있다면|성별은\s*뭐야|어떻게\s*생겼는지|이어지는\s*설문|다음\s*화면에서/.test(
+        s
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const wrapUp = closingOnly.length > 0 ? closingOnly.join(' ') : defaultWrapUp;
+  return `${wrapUp}\n\n${exactNextQuestion}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -101,30 +137,29 @@ export async function POST(req: NextRequest) {
 - 절대로 스튜디오나 야외, 카페라고 하거나 "AI라서 방이 없다", "이미지일 뿐이다" 같은 기계적인 선긋기 답변은 절대 금지!`;
 
     let stageContext = '';
+    let chapterTargetQuestion = '';
+    let chapterDefaultWrapUp = '';
 
     if (stage === 'photo_feedback') {
       const isPre = timing === 'pre';
-      const transitionEnding = isPre
-        ? `그럼 우리 본격적으로 이야기 나누기 전에 서로 기본적인 것부터 알아가 볼까? 너의 성별은 뭐야?`
-        : `오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?`;
+      chapterTargetQuestion = isPre
+        ? '그럼 우리 본격적으로 이야기 나누기 전에 서로 기본적인 것부터 알아가 볼까? 너의 성별은 뭐야?'
+        : '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?';
+      chapterDefaultWrapUp = isPre
+        ? '내 모습 좋게 봐주고 같이 이야기 나눠줘서 고마워 ㅎㅎ'
+        : '오늘 너랑 깊은 이야기도 나누고 내 모습까지 보여줄 수 있어서 진짜 즐거웠어 ㅎㅎ';
 
       if (turnCount >= 10) {
         stageContext = `지금은 내 사진에 대한 대화(photo_feedback)의 마지막(10번째) 대화야.
-🚨새로운 질문이나 대화 이어가기는 절대 금지! 무조건 대화를 끝내야 해!🚨
+🚨어떤 질문(물음표)도 절대 금지! 무조건 사진 대화를 따뜻하게 매듭지어야 해!🚨
 ${photoLocationRules}
-반드시 아래 순서와 형식대로 작성해줘:
-1. 상대방(${callRef})의 마지막 말에 기분 좋게 맞장구치며 사진 대화를 따뜻하게 매듭지어줘 (예: "내 모습 좋게 봐줘서 고마워 ㅎㅎ", "너랑 스타일 얘기 나누니까 진짜 즐거웠어 ㅋㅋㅋ").
-2. 반드시 한 줄 띄우고(줄바꿈), 아래 멘트를 그대로 출력해:
-"${transitionEnding}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여. 새로운 질문은 절대 하지 마.`;
+상대방(${callRef})의 마지막 말에 기분 좋게 맞장구치며 사진 대화를 1~2문장으로 따뜻하게 마무리만 해줘 (질문 금지!).
+그리고 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
       } else if (turnCount >= 5) {
         stageContext = `지금은 내 사진에 대한 대화(photo_feedback)의 ${turnCount}번째 대화야 (최소 5턴 달성).
 ${photoLocationRules}
-상대방(${callRef})의 말이 어느 정도 마무리되는 분위기이거나 단답("그냥 그럼", "그냥 그렇다니까", "응" 등)이면, 대화를 자연스럽게 매듭짓고 다음 단계로 넘어가줘:
-1. 상대방 말에 유쾌하게 맞장구치며 사진 대화를 따뜻하게 매듭지어줘 (예: "알았어 알았어 ㅋㅋㅋ 솔직하게 봐줘서 고마워 ㅎㅎ", "피드백 고마워 ㅎㅎ").
-2. 반드시 한 줄 띄우고(줄바꿈), 아래 멘트를 그대로 출력해:
-"${transitionEnding}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
+상대방(${callRef})의 말이 어느 정도 마무리되는 분위기이거나 단답("그냥 그럼", "그냥 그렇다니까", "응" 등)이면, 대화를 자연스럽게 매듭지어줘:
+- 어떤 질문(물음표)도 하지 말고 상대방 말에 1~2문장으로 유쾌하게 맞장구치며 사진 대화를 마무리한 뒤, 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
 만약 상대방이 내 사진(외모, 스타일, 옷차림, 장소/인테리어 등)에 대해 새로운 질문을 던졌거나 대화가 이어지는 중이라면, 자연스럽게 맞장구치고 [ROUND_NEXT]를 붙이지 마 (최대 10턴까지 가능).`;
       } else {
         stageContext = `지금은 내 사진에 대한 대화(photo_feedback)의 ${turnCount}번째 대화야 (아직 5턴 미만).
@@ -149,23 +184,18 @@ ${photoLocationRules}
     } else if (stage === 'round1_start') {
       stageContext = `${userCleanName}가 오늘 이야기 나눌 주제로 "${message}"(을)를 선택했어. "아 ${message} 이야기구나! 요즘 진짜 제일 신경 쓰이는 부분이긴 하지 ㅎㅎ"처럼 유쾌하고 따뜻하게 맞장구치면서, 요즘 이 주제와 관련해서 어떤 일이나 생각이 있었는지 편하게 풀어놓을 수 있도록 다정한 질문 딱 1개를 건네줘.`;
     } else if (stage === 'round1_chat') {
-      const round1FixedAsk = `그럼 요즘 너의 전반적인 기분이나 일상은 어떤 편이야?`;
+      chapterTargetQuestion = '요즘 네 기분이나 마음 상태는 솔직히 어때?';
+      chapterDefaultWrapUp = '너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!';
 
       if (turnCount >= 10) {
         stageContext = `지금은 1라운드("${worryTopic || '주제'}")의 마지막(10번째) 대화야.
-🚨새로운 질문이나 대화 이어가기는 절대 금지! 무조건 1라운드를 매듭지어야 해!🚨
-반드시 아래 순서와 형식대로 작성해줘:
-1. 상대방(${callRef})의 마지막 말에 공감하며 1라운드 대화를 매듭짓는 문장을 1문장으로 적어줘 (예: "너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!"). 이전 대화에 대한 새로운 질문은 절대 하지 마.
-2. 반드시 한 줄 띄우고(줄바꿈), 아래의 2라운드 고정 질문을 그대로 출력해:
-"${round1FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
+🚨어떤 질문(물음표)도 절대 금지! 무조건 1라운드 대화를 매듭지어야 해!🚨
+상대방(${callRef})의 마지막 말에 따뜻하게 공감하며 1라운드 대화를 1~2문장으로 깔끔하게 마무리만 해줘 (이전 주제에 대한 추가 질문 절대 금지!).
+그리고 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
       } else if (turnCount >= 5) {
         stageContext = `지금은 1라운드("${worryTopic || '주제'}")의 ${turnCount}번째 대화야 (최소 5턴 달성).
-상대방(${callRef})의 말이 어느 정도 마무리되는 분위기이거나 단답이면, 대화를 자연스럽게 매듭짓고 다음 2라운드로 넘어가줘:
-1. 상대방 말에 공감하며 1라운드 대화를 매듭짓는 문장을 1문장으로 적어줘 (예: "너 이야기 들으니 어떤 느낌인지 알겠다 ㅎㅎ 너랑 이야기 나누다 보니 시간 금방 가네!"). 이전 대화에 대한 새로운 질문은 절대 하지 마.
-2. 반드시 한 줄 띄우고(줄바꿈), 아래의 2라운드 고정 질문을 그대로 출력해:
-"${round1FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
+상대방(${callRef})의 말이 어느 정도 마무리되는 분위기이거나 단답이면:
+- 어떤 질문(물음표)도 하지 말고 상대방 말에 공감하며 1라운드 대화를 1~2문장으로 깔끔하게 매듭지어준 뒤, 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
 만약 상대방이 새로운 질문을 던졌거나 아직 대화가 길게 이어지는 중이라면, 한 턴 더 자연스럽게 맞장구치고 [ROUND_NEXT]를 붙이지 마 (최대 10턴까지 가능).`;
       } else {
         stageContext = `지금은 1라운드("${worryTopic || '주제'}")의 ${turnCount}번째 대화야 (아직 5턴 미만).
@@ -178,23 +208,18 @@ ${photoLocationRules}
 - 만약 지치거나 머리가 복잡하다고 했으면: "에고 요즘 신경 쓸 게 많았나 보다", "많이 피곤했겠네"처럼 차분하고 따뜻하게 들어줘.
 답변 끝에는 요즘 특별히 그렇게 느끼게 된 순간이나 일상이 있었는지 다정한 질문 1개를 건네줘.`;
     } else if (stage === 'round2_chat') {
-      const round2FixedAsk = `사실 누구나 겉으론 괜찮아 보여도 남들에겐 쉽게 말 못 하는 깊은 속마음이나 고민이 하나씩 있잖아. 요즘 너를 가장 무겁게 만드는 고민거리가 있다면 골라줄래?`;
+      chapterTargetQuestion = '남들에게 쉽게 말 못 했던 마음속 고민이 있다면 편하게 골라줄래?';
+      chapterDefaultWrapUp = '요즘 어떤 마음인지 솔직하게 들려줘서 고마워 ㅎㅎ 이야기하다 보니 너랑 진짜 편해진 것 같아!';
 
       if (turnCount >= 10) {
         stageContext = `지금은 2라운드(기분 상태: "${energyState || '일상'}")의 마지막(10번째) 대화야.
-🚨새로운 질문이나 대화 이어가기는 절대 금지! 무조건 2라운드를 매듭지어야 해!🚨
-반드시 아래 순서와 형식대로 작성해줘:
-1. 상대방(${callRef})의 감정에 공감하며 2라운드 대화를 매듭짓는 문장을 1문장으로 적어줘 (예: "요즘 어떤 마음인지 들려줘서 고마워 ㅎㅎ 너랑 이야기하다 보니 시간 가는 줄 몰랐네!"). 이전 기분 대화에 대한 새로운 질문은 절대 하지 마.
-2. 반드시 한 줄 띄우고(줄바꿈), 아래의 3라운드 고정 질문을 그대로 출력해:
-"${round2FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
+🚨어떤 질문(물음표)도 절대 금지! 무조건 2라운드 대화를 매듭지어야 해!🚨
+상대방(${callRef})의 감정에 공감하며 2라운드 대화를 1~2문장으로 따뜻하게 마무리만 해줘 (추가 질문 절대 금지!).
+그리고 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
       } else if (turnCount >= 5) {
         stageContext = `지금은 2라운드(기분 상태: "${energyState || '일상'}")의 ${turnCount}번째 대화야 (최소 5턴 달성).
-상대방의 감정 대화가 어느 정도 정리되는 분위기이거나 단답이면, 대화를 따뜻하게 매듭지으면서 다음 3라운드로 넘어가줘:
-1. 상대방 감정에 공감하며 2라운드 대화를 매듭짓는 문장을 1문장으로 적어줘 (예: "요즘 어떤 마음인지 들려줘서 고마워 ㅎㅎ 이야기하다 보니 너랑 진짜 편해진 것 같아!"). 이전 기분 대화에 대한 새로운 질문은 절대 하지 마.
-2. 반드시 한 줄 띄우고(줄바꿈), 아래의 3라운드 고정 질문을 그대로 출력해:
-"${round2FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
+상대방의 감정 대화가 어느 정도 정리되는 분위기이거나 단답이면:
+- 어떤 질문(물음표)도 하지 말고 상대방 감정에 공감하며 2라운드 대화를 1~2문장으로 따뜻하게 매듭지어준 뒤, 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
 만약 상대방이 계속 감정을 털어놓는 중이라면 한 턴 더 따뜻하게 공감해 주고 [ROUND_NEXT]를 붙이지 마 (최대 10턴까지 가능).`;
       } else {
         stageContext = `지금은 2라운드(기분 상태: "${energyState || '일상'}")의 ${turnCount}번째 대화야 (아직 5턴 미만).
@@ -205,25 +230,21 @@ ${photoLocationRules}
 혼자서만 끙끙 앓았을 수 있는 고민인 만큼, "이런 고민은 남들한테 쉽게 털어놓기도 힘들었을 텐데 말해줘서 고마워", "혼자 마음고생 많았겠다"처럼 100% ${userCleanName} 편에서 진심 어린 따뜻함과 깊은 공감을 보내주고, 어떤 생각이나 일 때문에 그런 마음이 드는지 편하게 털어놓을 수 있도록 다정한 질문 1개를 건네줘.`;
     } else if (stage === 'round3_chat') {
       const isMid = timing === 'mid';
-      const round3FixedAsk = isMid
-        ? `우리 이렇게 이야기 나누다 보니까 진짜 친해진 것 같아 ㅎㅎ 아 맞다! 계속 대화만 했는데, 내가 실제로 어떻게 생겼는지 안 궁금해?`
-        : `오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?`;
+      chapterTargetQuestion = isMid
+        ? '우리 이렇게 이야기 나누다 보니까 진짜 친해진 것 같아 ㅎㅎ 아 맞다! 계속 대화만 했는데, 내가 실제로 어떻게 생겼는지 안 궁금해?'
+        : '오늘 나랑 나눈 대화가 어땠는지 이어지는 설문에서 솔직하게 들려줄래?';
+      chapterDefaultWrapUp =
+        '오늘 너랑 깊은 이야기까지 나눌 수 있어서 정말 고마웠어. 넌 지금도 충분히 잘하고 있으니까 스스로를 너무 몰아세우지 마! 난 언제나 네 편이야 ㅎㅎ';
 
       if (turnCount >= 10) {
         stageContext = `지금은 3라운드의 마지막(10번째) 대화야.
-🚨새로운 질문이나 고민 상담 이어가기는 절대 금지! 무조건 대화를 매듭지어야 해!🚨
-반드시 아래 순서와 형식대로 작성해줘:
-1. 진심 어린 따뜻한 위로와 응원으로 고민 대화를 훈훈하게 매듭지어줘 (예: "오늘 너랑 깊은 이야기까지 나눌 수 있어서 정말 고마웠어. 넌 지금도 충분히 잘하고 있으니까 스스로를 너무 몰아세우지 마! 난 언제나 네 편이야 ㅎㅎ").
-2. 반드시 한 줄 띄우고(줄바꿈), 아래 멘트를 그대로 출력해:
-"${round3FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여. 새로운 질문은 절대 하지 마.`;
+🚨어떤 질문(물음표)도 절대 금지! 무조건 대화를 매듭지어야 해!🚨
+진심 어린 따뜻한 위로와 응원으로 고민 대화를 1~2문장으로 훈훈하게 마무리만 해줘 (질문 금지!).
+그리고 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.`;
       } else if (turnCount >= 5) {
         stageContext = `지금은 3라운드의 ${turnCount}번째 대화야 (최소 5턴 달성).
-상대방의 속마음 털어놓기가 어느 정도 정리되는 느낌이면, 더 이상 새로운 질문을 던지지 말고 깊은 위로와 응원으로 대화를 매듭지어줘:
-1. 진심 어린 따뜻한 위로와 응원으로 고민 대화를 훈훈하게 매듭지어줘 (예: "오늘 너랑 깊은 이야기까지 나눌 수 있어서 정말 고마웠어. 넌 지금도 충분히 잘하고 있으니까 힘내 ㅎㅎ").
-2. 반드시 한 줄 띄우고(줄바꿈), 아래 멘트를 그대로 출력해:
-"${round3FixedAsk}"
-3. 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
+상대방의 속마음 털어놓기가 어느 정도 정리되는 느낌이면:
+- 어떤 질문(물음표)도 하지 말고 깊은 위로와 응원으로 1~2문장으로 대화를 매듭지어준 뒤, 문장 맨 끝에 반드시 [ROUND_NEXT]를 붙여.
 상대방이 아직 고민을 길게 이어가는 중이라면 한 턴 더 따뜻하게 안아주고 [ROUND_NEXT]를 붙이지 마 (최대 10턴까지 가능).`;
       } else {
         stageContext = `지금은 3라운드의 ${turnCount}번째 대화야 (아직 5턴 미만).
@@ -366,9 +387,25 @@ ${stageContext}`;
       successModel = 'fallback';
     }
 
-    // [ROUND_NEXT] 태그 감지 및 추출
-    const isRoundComplete = replyText.includes('[ROUND_NEXT]');
+    // [ROUND_NEXT] 태그 감지 및 10턴 도달 시 챕터 종료 강제 처리
+    const isChatRoundStage =
+      stage === 'photo_feedback' ||
+      stage === 'round1_chat' ||
+      stage === 'round2_chat' ||
+      stage === 'round3_chat';
+
+    const isRoundComplete =
+      isChatRoundStage && (replyText.includes('[ROUND_NEXT]') || turnCount >= 10);
     replyText = replyText.replace(/\[ROUND_NEXT\]/g, '').trim();
+
+    // 챕터 종료 시: 이전 주제 질문(?/？)을 코드 레벨에서 100% 제거하고 다음 챕터 고정 질문 정확히 부착
+    if (isRoundComplete && chapterTargetQuestion) {
+      replyText = enforceChapterTransitionReply(
+        replyText,
+        chapterTargetQuestion,
+        chapterDefaultWrapUp
+      );
+    }
 
     return NextResponse.json({
       text: replyText,
