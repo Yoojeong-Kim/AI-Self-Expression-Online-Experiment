@@ -146,7 +146,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   const [flowStep, setFlowStep] = useState<string>(
-    currentTiming === 'pre' ? 'pre_photo_chat' : 'ask_gender'
+    currentTiming === 'pre' ? 'pre_photo_ask' : 'ask_gender'
   );
 
   const [round1TurnCount, setRound1TurnCount] = useState<number>(0);
@@ -187,21 +187,18 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   // Initial Greeting Setup
   useEffect(() => {
     const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const initialPhotoUrl = getStimulusImageUrl(chatGender, imageType);
 
     if (currentTiming === 'pre') {
       setMessages([
         {
           id: 'pre-init',
           sender: 'ai',
-          text: '안녕! 만나서 반가워 ㅎㅎ 본격적으로 이야기 나누기 전에 내 모습 먼저 보여줄게! (사진_노출됨)\n이건 내 모습이야. 내 모습이나 스타일 보니 어때 보여?',
+          text: '안녕! 만나서 반가워 ㅎㅎ 본격적으로 이야기 나누기 전에, 내가 실제로 어떻게 생겼는지 안 궁금해?',
           timestamp: nowStr,
-          imageUrl: initialPhotoUrl,
         },
       ]);
       setPhotoFeedbackCount(0);
-      setFlowStep('pre_photo_chat');
-      setTimeout(() => inputRef.current?.focus(), 150);
+      setFlowStep('pre_photo_ask');
     } else {
       setMessages([
         {
@@ -688,8 +685,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     }
   };
 
-  // Mid 조건: 사진 요청 버튼 클릭 시 사진 공개!
-  const handleMidPhotoReveal = (cleanClickText: string) => {
+  // Pre / Mid 공통: 사진 요청 버튼 2종 중 하나 클릭 시 사진 공개!
+  const handlePhotoReveal = (cleanClickText: string) => {
     const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg: ChatMessage = {
       id: 'u-ask-photo-' + Date.now(),
@@ -701,13 +698,13 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     const aiRevealMsg: ChatMessage = {
       id: 'ai-reveal-photo-' + Date.now(),
       sender: 'ai',
-      text: '짜잔! 이건 내 모습이야 ㅎㅎ 내 모습을 보니 어때 보여? (사진_노출됨)',
+      text: '이건 내 모습이야. 내 모습이나 스타일 보니 어때 보여?',
       timestamp: nowStr,
       imageUrl: stimulusImageUrl,
     };
 
     setMessages((prev) => [...prev, userMsg, aiRevealMsg]);
-    setFlowStep('mid_photo_chat');
+    setFlowStep(flowStep === 'pre_photo_ask' ? 'pre_photo_chat' : 'mid_photo_chat');
     setPhotoFeedbackCount(0);
     setTimeout(() => inputRef.current?.focus(), 200);
   };
@@ -1207,8 +1204,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
           </div>
         )}
 
-        {/* 4. Mid 조건: 사진 요청 짧은 버튼 2종 */}
-        {flowStep === 'mid_photo_ask' && !isLoading && (
+        {/* 4. Pre / Mid 조건 공통: 사진 요청 짧은 버튼 2종 */}
+        {(flowStep === 'pre_photo_ask' || flowStep === 'mid_photo_ask') && !isLoading && (
           <div className="p-3 rounded-2xl bg-[#f4f4f4] border border-neutral-200/80 space-y-2">
             <div className="text-xs font-semibold text-neutral-600 px-1">
               <span>AI 친구에게 답장을 선택해 주세요</span>
@@ -1216,14 +1213,14 @@ export const StepChat2: React.FC<StepChat2Props> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => handleMidPhotoReveal('응 궁금해! 보여줘')}
+                onClick={() => handlePhotoReveal('응 궁금해! 보여줘')}
                 className="py-2.5 px-3 rounded-xl border border-[#0d0d0d] bg-white hover:bg-[#0d0d0d] hover:text-white text-[#0d0d0d] font-bold text-xs sm:text-sm text-center transition-all cursor-pointer"
               >
                 📸 응 궁금해! 보여줘
               </button>
               <button
                 type="button"
-                onClick={() => handleMidPhotoReveal('오 어떻게 생겼어?')}
+                onClick={() => handlePhotoReveal('오 어떻게 생겼어?')}
                 className="py-2.5 px-3 rounded-xl border border-[#0d0d0d] bg-white hover:bg-[#0d0d0d] hover:text-white text-[#0d0d0d] font-bold text-xs sm:text-sm text-center transition-all cursor-pointer"
               >
                 ✨ 오 어떻게 생겼어?
