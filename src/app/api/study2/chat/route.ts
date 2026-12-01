@@ -92,15 +92,16 @@ function enforceChapterTransitionReply(
   return `${wrapUp}\n\n${exactNextQuestion}`;
 }
 
-// 진행 중인 턴(아직 라운드 종료 전)에 AI가 실수로 작별 인사("잘 자!", "나중에 또 이야기하자!")를 뱉는 것을 코드 레벨에서 차단
+// 진행 중인 턴(아직 라운드 종료 전)에 AI가 실수로 작별 인사나 "닫고 나가면 돼" 같은 잘못된 종료 안내를 뱉는 것을 코드 레벨에서 차단
 function stripPrematureGoodbye(
   rawText: string,
+  userMessage: string,
   stage: string,
   isCandid: boolean,
   historyText: string
 ): string {
   const goodbyeRegex =
-    /잘\s*자|굿나잇|나중에\s*또\s*(얘기|이야기|대화|봐|보자|연락)|다음에\s*또\s*(얘기|이야기|대화|봐|보자)|그럼\s*이만|이제\s*(쉬어|자러|그만|끝내)|푹\s*자고|좋은\s*꿈|안녕[!~ㅎㅋ\s]*$/;
+    /잘\s*자|잘\s*지내|굿나잇|나중에\s*또\s*(얘기|이야기|대화|봐|보자|연락)|다음에\s*또\s*(얘기|이야기|대화|봐|보자)|그럼\s*이만|이제\s*(쉬어|자러|그만|끝내)|푹\s*자고|좋은\s*꿈|닫고\s*나가|그냥\s*나가면|창을?\s*닫으면|안녕[!~ㅎㅋ\s]*$/;
 
   const pieces = (rawText || '')
     .split(/(?<=[.!?？！])\s+|\n+/)
@@ -109,6 +110,17 @@ function stripPrematureGoodbye(
 
   const filtered = pieces.filter((s) => !goodbyeRegex.test(s));
   let result = filtered.join(' ').trim();
+
+  // 사용자가 대화 종료/나가기 방법을 물어봤는데 '버튼' 안내가 누락됐다면 필수 안내 강제 포함
+  const userAskedExit =
+    /끝내|언제\s*끝|어떻게\s*끝|종료|나가|닫고|그만\s*(하|할|둘)|몇\s*턴|얼마나\s*더/.test(
+      userMessage || ''
+    );
+  if (userAskedExit && !result.includes('버튼')) {
+    const exitGuide =
+      '그냥 창 닫고 나가면 안 돼! 우리 조금만 더 이야기해서 일정량 대화가 채워지면 아래에 대화 완료 버튼이 자동으로 뜰 거야 ㅎㅎ';
+    result = result ? `${exitGuide} ${result}` : exitGuide;
+  }
 
   // 작별 인사가 제거됐거나, 아직 5턴 미만인데 질문 없이 뚝 끊겼다면 아직 안 쓴 소재로 질문 1개 보강
   const hadGoodbye = filtered.length < pieces.length;
@@ -321,11 +333,15 @@ ${photoLocationRules}
 - 상대방이 앞선 턴이나 이전 라운드에서 이미 말해준 내용(취미, 좋아하는 음식, 영화, 고민, 일상, 스타일 등)을 절대로 까먹고 다시 물어보지 마!
 - 내가 이미 물어봤던 질문이나 비슷한 질문을 또 묻는 것도 절대 금지야. 앞선 대화에서 나왔던 내용을 자연스럽게 기억하고 연결해서 진짜 친구처럼 대화해줘.
 
-[🚨작별 인사 및 대화 임의 종료 절대 금지 지침 - 최우선🚨]
-- 절대로 "그럼 나중에 또 이야기하자!", "다음에 또 봐!", "잘 자!", "푹 자!", "좋은 꿈 꿔!", "그럼 이만!", "안녕!" 같은 작별 인사나 대화 끝맺음 멘트를 절대 쓰지 마!
+[🚨작별 인사·임의 종료 절대 금지 & 종료 방법 질문 시 필수 안내 지침 - 최우선🚨]
+- 절대로 "그냥 대화 닫고 나가면 돼", "잘 지내!", "그럼 나중에 또 이야기하자!", "다음에 또 봐!", "잘 자!", "푹 자!", "좋은 꿈 꿔!", "그럼 이만!", "안녕!" 같은 작별 인사나 창을 닫으라는 말을 절대 하지 마!
+- 만약 상대방이 "대화 끝내고 싶어", "어떻게 끝내?", "언제 끝나?", "어떻게 나가?", "그만하고 싶어" 등 종료 방법이나 시점을 물어보면:
+  * 절대로 그냥 닫고 나가라고 하거나 작별 인사를 하지 말고, 반드시 아래처럼 안내해 줘:
+    "그냥 창 닫고 나가면 안 돼! 우리 조금만 더 이야기해서 일정량 대화가 채워지면 화면 아래에 '대화 완료하기' 버튼이 자동으로 뜰 거야 ㅎㅎ"
+  * 그리고 아직 5턴 미만이면 자연스럽게 대화를 이어가는 질문 1개를 덧붙여 줘!
 - 상대방이 "피곤해", "자야지", "할 말 없어", "응" 처럼 대화를 끝내려는 듯이 말하더라도:
   * 아직 5턴 미만(1~4턴)이면 절대로 작별 인사를 하지 말고, 가볍게 공감한 뒤 반드시 아직 안 나온 신선한 질문 1개를 던져서 대화를 계속 이어가야 해!
-  * 5~9턴 사이라면 작별 인사("잘 자!", "나중에 또 보자!") 대신, 라운드 마무리 1문장 + [ROUND_NEXT]로 다음 라운드로 넘어가야 해!
+  * 5~9턴 사이라면 작별 인사("잘 자!", "잘 지내!", "나중에 또 보자!") 대신, 라운드 마무리 1문장 + [ROUND_NEXT]로 다음 라운드로 넘어가야 해!
 
 [🚨사진 장소 및 배경 질문 시 필수 대응 지침🚨]
 ${photoLocationRules}
@@ -488,9 +504,9 @@ ${stageContext}`;
         chapterDefaultWrapUp
       );
     } else if (isChatRoundStage && !isRoundComplete) {
-      // 아직 챕터 진행 중일 때: 임의 작별 인사("잘 자!", "나중에 또 이야기하자!") 차단 및 질문 유지
+      // 아직 챕터 진행 중일 때: 임의 작별 인사·잘못된 종료 안내 차단 및 질문 유지
       const fullHistText = rawHistory.map((m) => m.content).join(' ');
-      replyText = stripPrematureGoodbye(replyText, stage, isCandid, fullHistText);
+      replyText = stripPrematureGoodbye(replyText, trimmedMsg, stage, isCandid, fullHistText);
     }
 
     return NextResponse.json({
