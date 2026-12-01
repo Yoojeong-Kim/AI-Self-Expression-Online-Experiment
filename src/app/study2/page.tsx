@@ -8,36 +8,66 @@ import { Language, ParticipantInfo, ChatMessage, ExperimentData, ImageType, Disc
 
 type Study2Step = 'instructions' | 'chat' | 'complete';
 
-// 8가지 조건 분기 정의 (자극물 A/B x 타이밍 pre/mid x 성별 female/male)
-const ALL_8_CONDITIONS = [
-  'A_pre_female',
-  'A_pre_male',
-  'A_mid_female',
-  'A_mid_male',
-  'B_pre_female',
-  'B_pre_male',
-  'B_mid_female',
-  'B_mid_male',
+// 8가지 조건 분기 정의 (번호 1~8, 조건명: posed/candid x pre/mid x female/male)
+const CONDITION_MAP: Array<{
+  num: number;
+  name: string;
+  imageType: ImageType;
+  timing: DisclosureTiming;
+  gender: 'female' | 'male';
+}> = [
+  { num: 1, name: 'posed_pre_female', imageType: 'A', timing: 'pre', gender: 'female' },
+  { num: 2, name: 'posed_pre_male', imageType: 'A', timing: 'pre', gender: 'male' },
+  { num: 3, name: 'posed_mid_female', imageType: 'A', timing: 'mid', gender: 'female' },
+  { num: 4, name: 'posed_mid_male', imageType: 'A', timing: 'mid', gender: 'male' },
+  { num: 5, name: 'candid_pre_female', imageType: 'B', timing: 'pre', gender: 'female' },
+  { num: 6, name: 'candid_pre_male', imageType: 'B', timing: 'pre', gender: 'male' },
+  { num: 7, name: 'candid_mid_female', imageType: 'B', timing: 'mid', gender: 'female' },
+  { num: 8, name: 'candid_mid_male', imageType: 'B', timing: 'mid', gender: 'male' },
 ];
 
 function parseStudy2Condition(condParam: string, genderParam: string) {
-  let c = (condParam || '').trim();
+  const rawC = (condParam || '').trim();
   const g = (genderParam || '').trim().toLowerCase();
 
-  // 아무 파라미터도 없을 때 8개 중 랜덤 배정
-  if (!c && !g) {
-    c = ALL_8_CONDITIONS[Math.floor(Math.random() * ALL_8_CONDITIONS.length)];
+  // 0. 숫자 1~8로 직접 들어온 경우
+  if (/^[1-8]$/.test(rawC)) {
+    const found = CONDITION_MAP[parseInt(rawC, 10) - 1];
+    return {
+      imageType: found.imageType,
+      timing: found.timing,
+      gender: found.gender,
+      conditionNum: found.num,
+      conditionName: found.name,
+    };
   }
 
-  // 1. 자극물 이미지 타입 (A: Posed vs B: Candid)
-  const imageType: ImageType = (c.toUpperCase().includes('B') || c.toLowerCase().includes('candid')) ? 'B' : 'A';
+  // 아무 파라미터도 없을 때 8개 중 랜덤 배정
+  if (!rawC && !g) {
+    const picked = CONDITION_MAP[Math.floor(Math.random() * CONDITION_MAP.length)];
+    return {
+      imageType: picked.imageType,
+      timing: picked.timing,
+      gender: picked.gender,
+      conditionNum: picked.num,
+      conditionName: picked.name,
+    };
+  }
+
+  const lowerC = rawC.toLowerCase();
+
+  // 1. 자극물 이미지 타입 (A: posed vs B: candid)
+  const imageType: ImageType =
+    lowerC.includes('candid') || rawC.toUpperCase().startsWith('B') || lowerC.includes('_b')
+      ? 'B'
+      : 'A';
 
   // 2. 사진 노출 시점 (pre vs mid)
-  const timing: DisclosureTiming = c.toLowerCase().includes('pre') ? 'pre' : 'mid';
+  const timing: DisclosureTiming = lowerC.includes('pre') ? 'pre' : 'mid';
 
   // 3. 성별 (female vs male)
   let gender: 'female' | 'male' = 'female';
-  const combined = (c + '_' + g).toLowerCase();
+  const combined = (rawC + '_' + g).toLowerCase();
 
   if (g === 'male' || g === 'm' || g === '남' || g === '남성') {
     gender = 'male';
@@ -51,8 +81,21 @@ function parseStudy2Condition(condParam: string, genderParam: string) {
     gender = Math.random() < 0.5 ? 'female' : 'male';
   }
 
-  const conditionName = `${imageType}_${timing}_${gender}`;
-  return { imageType, timing, gender, conditionName };
+  const matched =
+    CONDITION_MAP.find(
+      (item) =>
+        item.imageType === imageType &&
+        item.timing === timing &&
+        item.gender === gender
+    ) || CONDITION_MAP[0];
+
+  return {
+    imageType: matched.imageType,
+    timing: matched.timing,
+    gender: matched.gender,
+    conditionNum: matched.num,
+    conditionName: matched.name,
+  };
 }
 
 export default function Study2Page() {
@@ -70,6 +113,8 @@ export default function Study2Page() {
   const [userOccupation, setUserOccupation] = useState<string>('대학(원)생');
 
   const participantRef = React.useRef<ParticipantInfo | null>(null);
+  const conditionNumRef = React.useRef<number>(1);
+  const conditionNameRef = React.useRef<string>('posed_pre_female');
   const startedAtRef = React.useRef<string>('');
 
   useEffect(() => {
@@ -89,6 +134,9 @@ export default function Study2Page() {
 
     const parsed = parseStudy2Condition(condParam, genderParam);
     const randomId = pidParam || ('S2_' + Math.random().toString(36).substring(2, 8).toUpperCase());
+
+    conditionNumRef.current = parsed.conditionNum;
+    conditionNameRef.current = parsed.conditionName;
 
     const pInfo: ParticipantInfo = {
       id: randomId,
@@ -130,8 +178,13 @@ export default function Study2Page() {
 
     if (!finalParticipant) return;
 
-    const experimentData: ExperimentData = {
+    const experimentData: ExperimentData & {
+      conditionNum: number;
+      conditionName: string;
+    } = {
       participant: finalParticipant,
+      conditionNum: conditionNumRef.current,
+      conditionName: conditionNameRef.current,
       language,
       totalChatSeconds: totalSeconds,
       chatMessages: messages,
