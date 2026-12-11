@@ -45,10 +45,14 @@ export const StepInstructions2: React.FC<StepInstructions2Props> = ({ onStart })
             </div>
             <div className="space-y-0.5">
               <h4 className="text-xs sm:text-sm font-bold text-[#0d0d0d]">
-                솔직한 생각과 일상 표현
+                성실하고 충분한 문장형 대화
               </h4>
               <p className="text-xs sm:text-[13px] text-neutral-600 leading-relaxed">
-                화면에 제시되는 선택지나 질문에 본인의 평소 생각이나 일상을 솔직하게 답해 주세요.
+                단답형(&quot;응&quot;, &quot;그냥&quot; 등)보다는 본인의 생각이나 일상을{' '}
+                <strong className="font-semibold text-[#0d0d0d]">
+                  가능한 한 문장 형태로 솔직하고 충분히
+                </strong>{' '}
+                풀어내며 성실하게 대화해 주세요.
               </p>
             </div>
           </div>
@@ -63,7 +67,7 @@ export const StepInstructions2: React.FC<StepInstructions2Props> = ({ onStart })
                 대화 후 엠브레인 설문 완료
               </h4>
               <p className="text-xs sm:text-[13px] text-neutral-600 leading-relaxed">
-                약 5분간의 대화가 끝나면, 엠브레인 페이지로 돌아가 설문을 완료해 주세요.
+                대화가 끝나면 엠브레인 페이지로 돌아가 이어지는 설문을 완료해 주세요.
               </p>
             </div>
           </div>
