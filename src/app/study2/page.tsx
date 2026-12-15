@@ -124,7 +124,15 @@ export default function Study2Page() {
 
     const urlParams = new URLSearchParams(window.location.search);
     const condParam = (urlParams.get('cond') || urlParams.get('c') || '').trim();
-    const pidParam = (urlParams.get('pid') || urlParams.get('id') || urlParams.get('panel_id') || '').trim();
+    const pidParam = (
+      urlParams.get('pid') ||
+      urlParams.get('no') ||
+      urlParams.get('panel_id') ||
+      urlParams.get('id') ||
+      urlParams.get('PID') ||
+      urlParams.get('NO') ||
+      ''
+    ).trim();
     const genderParam = (urlParams.get('gender') || urlParams.get('g') || '').trim();
     const returnUrlParam = (urlParams.get('return_url') || urlParams.get('returnUrl') || urlParams.get('redirect') || '').trim();
 

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ExperimentData } from '@/types/experiment';
-import { CheckCircle2, ExternalLink } from 'lucide-react';
+import { CheckCircle2, ArrowRight, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface StepComplete2Props {
@@ -10,21 +10,44 @@ interface StepComplete2Props {
   returnUrl?: string;
 }
 
+const EMBRAIN_SURVEY_BASE_URL = 'https://survey.panel.co.kr/2026/157014/m10.asp?no=';
+
 export const StepComplete2: React.FC<StepComplete2Props> = ({
+  experimentData,
   returnUrl,
 }) => {
+  const panelId = experimentData?.participant?.id || '';
+  const trimmedReturnUrl = (returnUrl || '').trim();
+  const hasCustomReturnUrl =
+    trimmedReturnUrl.startsWith('http://') ||
+    trimmedReturnUrl.startsWith('https://');
+
+  const targetRedirectUrl = hasCustomReturnUrl
+    ? trimmedReturnUrl
+    : `${EMBRAIN_SURVEY_BASE_URL}${encodeURIComponent(panelId)}`;
+
+  const [countdown, setCountdown] = useState<number>(3);
+
   useEffect(() => {
     try {
       confetti({ particleCount: 55, spread: 55, origin: { y: 0.6 } });
     } catch {
       // ignore confetti errors
     }
-  }, []);
 
-  const trimmedReturnUrl = (returnUrl || '').trim();
-  const hasReturnUrl =
-    trimmedReturnUrl.startsWith('http://') ||
-    trimmedReturnUrl.startsWith('https://');
+    const timer = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          window.location.href = targetRedirectUrl;
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [targetRedirectUrl]);
 
   return (
     <div className="w-full max-w-sm mx-auto py-12 px-4 animate-in fade-in duration-300">
@@ -42,24 +65,32 @@ export const StepComplete2: React.FC<StepComplete2Props> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#f7f7f7] border border-neutral-200 space-y-1.5">
+        <div className="p-4 rounded-2xl bg-[#f7f7f7] border border-neutral-200 space-y-2">
           <p className="text-xs sm:text-sm font-bold text-[#0d0d0d]">
-            엠브레인 창으로 돌아가 설문을 완료해 주세요.
+            이어지는 설문을 위해 엠브레인 페이지로 이동합니다.
           </p>
-          <p className="text-xs text-neutral-600 leading-relaxed">
-            기존에 열려 있던 엠브레인 설문 탭에서 남은 응답까지 마치셔야 최종 참여가 인정됩니다.
-          </p>
+          <div className="flex items-center justify-center gap-1.5 text-xs text-neutral-600">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-neutral-500" />
+            <span>
+              {countdown > 0
+                ? `${countdown}초 후 자동으로 이동합니다...`
+                : '엠브레인 설문 페이지로 이동 중...'}
+            </span>
+          </div>
         </div>
 
-        {hasReturnUrl && (
+        <div className="space-y-1.5">
           <a
-            href={trimmedReturnUrl}
+            href={targetRedirectUrl}
             className="w-full py-3 px-5 rounded-2xl bg-[#0d0d0d] hover:bg-neutral-800 text-white font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>엠브레인 설문으로 돌아가기</span>
-            <ExternalLink className="w-4 h-4" />
+            <span>엠브레인 설문으로 바로 이동하기</span>
+            <ArrowRight className="w-4 h-4" />
           </a>
-        )}
+          <p className="text-[11px] text-neutral-400">
+            자동으로 이동하지 않으면 위 버튼을 눌러주세요.
+          </p>
+        </div>
       </div>
     </div>
   );
