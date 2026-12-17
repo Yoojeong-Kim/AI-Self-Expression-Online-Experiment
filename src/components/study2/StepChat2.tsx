@@ -83,11 +83,19 @@ function formatRoundTransitionReply(
     text = text.replace(targetQuestion, '').trim();
   }
 
-  // 이전 주제 질문(?/？ 포함 문장)을 전부 제거하고 순수 마무리 문장만 남김
+  // 이전 주제 질문(?/？ 포함 문장) 및 추가 이야기 유도 문장을 전부 제거하고 순수 마무리 문장만 남김
   const closingOnly = text
     .split(/(?<=[.!?？！])\s+|\n+/)
     .map((s) => s.trim())
-    .filter((s) => s && !s.includes('?') && !s.includes('？'));
+    .filter(
+      (s) =>
+        s &&
+        !s.includes('?') &&
+        !s.includes('？') &&
+        !/(알려줘|들려줘|공유해줘|얘기해줘|얘기해\s*줘|이야기해줘|이야기해\s*줘|말해줘|말해\s*줘|추천해줘)[.!~ㅎㅋ\s]*$/.test(
+          s
+        )
+    );
 
   const wrapUp = closingOnly.length > 0 ? closingOnly.join(' ') : defaultWrapUp;
   return `${wrapUp}\n\n${targetQuestion}`;
@@ -143,9 +151,12 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   // Stimulus image uses link-assigned gender
   const stimulusImageUrl = getStimulusImageUrl(chatGender, imageType);
 
+  const MIN_CHAT_CHARS = 5;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState<string>('');
+  const [minLengthWarning, setMinLengthWarning] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const nonSpaceCharCount = inputText.replace(/\s+/g, '').length;
   const [isFinishing, setIsFinishing] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
@@ -501,12 +512,20 @@ export const StepChat2: React.FC<StepChat2Props> = ({
   };
 
   // ============================================================================
-  // [자유 텍스트 핑퐁]: 사진 이야기(2턴) & 1/2/3라운드(AI가 5~10턴 사이 눈치껏 자연 전환)
+  // [자유 텍스트 핑퐁]: 사진 이야기 & 1/2/3라운드 (최소 5턴 ~ 최대 6턴, 공백 제외 5글자 이상)
   // ============================================================================
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = inputText.trim();
     if (!trimmed || isLoading) return;
+
+    const nonSpaceLen = trimmed.replace(/\s+/g, '').length;
+    if (nonSpaceLen < MIN_CHAT_CHARS) {
+      setMinLengthWarning(true);
+      inputRef.current?.focus();
+      return;
+    }
+    setMinLengthWarning(false);
 
     const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg: ChatMessage = {
@@ -519,14 +538,14 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     setInputText('');
     setMessages((prev) => [...prev, userMsg]);
 
-    // 1) Photo chat (Pre or Mid timing) - 최소 5턴, 최대 10턴 AI 주도형 자동 전환
+    // 1) Photo chat (Pre or Mid timing) - 최소 5턴, 최대 6턴 AI 주도형 자동 전환
     if (flowStep === 'pre_photo_chat' || flowStep === 'mid_photo_chat') {
       const nextCnt = photoFeedbackCount + 1;
       setPhotoFeedbackCount(nextCnt);
 
       const aiResult = await callAI(trimmed, 'photo_feedback', nextCnt, [userMsg]);
       const aiReply = aiResult.text;
-      const isComplete = aiResult.isRoundComplete || nextCnt >= 10;
+      const isComplete = aiResult.isRoundComplete || nextCnt >= 6;
 
       if (flowStep === 'pre_photo_chat' && isComplete) {
         const finalText = formatRoundTransitionReply(
@@ -575,7 +594,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       setRound1TurnCount(nextTurn);
 
       const aiResult = await callAI(trimmed, 'round1_chat', nextTurn, [userMsg]);
-      const isComplete = aiResult.isRoundComplete || nextTurn >= 10;
+      const isComplete = aiResult.isRoundComplete || nextTurn >= 6;
       let aiReply = aiResult.text;
 
       if (isComplete) {
@@ -610,7 +629,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       setRound2TurnCount(nextTurn);
 
       const aiResult = await callAI(trimmed, 'round2_chat', nextTurn, [userMsg]);
-      const isComplete = aiResult.isRoundComplete || nextTurn >= 10;
+      const isComplete = aiResult.isRoundComplete || nextTurn >= 6;
       let aiReply = aiResult.text;
 
       if (isComplete) {
@@ -645,7 +664,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
       setRound3TurnCount(nextTurn);
 
       const aiResult = await callAI(trimmed, 'round3_chat', nextTurn, [userMsg]);
-      const isComplete = aiResult.isRoundComplete || nextTurn >= 10;
+      const isComplete = aiResult.isRoundComplete || nextTurn >= 6;
       let aiReply = aiResult.text;
 
       if (isComplete) {
@@ -1236,31 +1255,53 @@ export const StepChat2: React.FC<StepChat2Props> = ({
           </div>
         )}
 
-        {/* 5. 자유 텍스트 타이핑 모드 (사진 대화 2턴 & 1/2/3라운드 각 5~10턴) */}
+        {/* 5. 자유 텍스트 타이핑 모드 (사진 대화 & 1/2/3라운드 각 5~6턴, 최소 5글자 이상) */}
         {(flowStep === 'pre_photo_chat' ||
           flowStep === 'mid_photo_chat' ||
           flowStep === 'chat_round1' ||
           flowStep === 'chat_round2' ||
           flowStep === 'chat_round3') && (
           <form onSubmit={handleSendMessage} className="space-y-1.5">
-            <div className="flex items-center gap-2 bg-[#f4f4f4] rounded-full border border-neutral-200/90 pl-4 pr-1.5 py-1.5 shadow-2xs focus-within:border-neutral-400 transition-colors">
+            <div
+              className={`flex items-center gap-2 bg-[#f4f4f4] rounded-full border pl-4 pr-1.5 py-1.5 shadow-2xs transition-colors ${
+                minLengthWarning && nonSpaceCharCount < MIN_CHAT_CHARS
+                  ? 'border-red-400 focus-within:border-red-500'
+                  : 'border-neutral-200/90 focus-within:border-neutral-400'
+              }`}
+            >
               <input
                 ref={inputRef}
                 type="text"
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder="메시지를 입력하세요..."
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInputText(val);
+                  if (minLengthWarning && val.replace(/\s+/g, '').length >= MIN_CHAT_CHARS) {
+                    setMinLengthWarning(false);
+                  }
+                }}
+                placeholder="최소 5글자 이상 편하게 입력해 주세요..."
                 disabled={isLoading}
                 className="flex-1 bg-transparent text-[#0d0d0d] placeholder:text-neutral-400 text-xs sm:text-sm focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={!inputText.trim() || isLoading}
-                className="w-8 h-8 rounded-full bg-[#0d0d0d] hover:bg-neutral-800 disabled:bg-neutral-300 text-white flex items-center justify-center transition-colors cursor-pointer flex-shrink-0"
+                disabled={nonSpaceCharCount < MIN_CHAT_CHARS || isLoading}
+                className="w-8 h-8 rounded-full bg-[#0d0d0d] hover:bg-neutral-800 disabled:bg-neutral-300 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors cursor-pointer flex-shrink-0"
               >
                 <ArrowUp className="w-4 h-4 stroke-[2.5]" />
               </button>
             </div>
+            {((nonSpaceCharCount > 0 && nonSpaceCharCount < MIN_CHAT_CHARS) ||
+              (minLengthWarning && nonSpaceCharCount < MIN_CHAT_CHARS)) && (
+              <p
+                className={`text-[11px] px-3 ${
+                  minLengthWarning ? 'text-red-500 font-medium' : 'text-neutral-500'
+                }`}
+              >
+                조금 더 자세히 적어주세요 · 공백 제외 최소 5글자 ({nonSpaceCharCount}/5자)
+              </p>
+            )}
           </form>
         )}
 
