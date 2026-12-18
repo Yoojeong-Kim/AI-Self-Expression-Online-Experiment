@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Language, ImageType, DisclosureTiming, ChatMessage } from '@/types/experiment';
 import { getStimulusImageUrl } from '@/data/stimuli';
-import { ArrowUp, ArrowRight, CheckCircle2, RotateCcw, Loader2 } from 'lucide-react';
+import { ArrowUp, ArrowRight, CheckCircle2, RotateCcw, Loader2, RefreshCw } from 'lucide-react';
 
 interface StepChat2Props {
   language: Language;
@@ -101,6 +101,98 @@ function formatRoundTransitionReply(
   return `${wrapUp}\n\n${targetQuestion}`;
 }
 
+// 네트워크 불안정 시에도 사진을 안전하게 표시하고, 사진만 단독 새로고침할 수 있는 카드
+const StimulusPhotoCard: React.FC<{ imageUrl: string }> = ({ imageUrl }) => {
+  const [reloadCount, setReloadCount] = useState<number>(0);
+  const [cacheBust, setCacheBust] = useState<number>(0);
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const autoRetriedRef = useRef<boolean>(false);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  const imgSrc = cacheBust
+    ? `${imageUrl}${imageUrl.includes('?') ? '&' : '?'}r=${cacheBust}`
+    : imageUrl;
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setStatus('loaded');
+    }
+  }, [imgSrc]);
+
+  const handleManualReload = () => {
+    setStatus('loading');
+    setReloadCount((c) => c + 1);
+    setCacheBust(Date.now());
+  };
+
+  const handleError = () => {
+    if (!autoRetriedRef.current) {
+      autoRetriedRef.current = true;
+      setTimeout(() => {
+        setReloadCount((c) => c + 1);
+        setCacheBust(Date.now());
+      }, 700);
+      return;
+    }
+    setStatus('error');
+  };
+
+  return (
+    <div className="pt-1 space-y-1.5">
+      <div className="relative w-[175px] sm:w-[195px] rounded-2xl overflow-hidden border border-neutral-200 bg-[#f4f4f4] min-h-[175px] flex items-center justify-center">
+        {status === 'loading' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-neutral-400 bg-[#f4f4f4] z-10">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            <span className="text-[11px] font-medium">사진 불러오는 중...</span>
+          </div>
+        )}
+
+        {status === 'error' ? (
+          <div className="p-4 flex flex-col items-center justify-center gap-2 text-center">
+            <span className="text-xs text-neutral-500 font-medium leading-snug">
+              네트워크가 불안정해
+              <br />
+              사진을 불러오지 못했어요
+            </span>
+            <button
+              type="button"
+              onClick={handleManualReload}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#0d0d0d] hover:bg-neutral-800 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>사진 다시 불러오기</span>
+            </button>
+          </div>
+        ) : (
+          <img
+            ref={imgRef}
+            key={`${imageUrl}-${reloadCount}`}
+            src={imgSrc}
+            alt="AI 모습"
+            onLoad={() => setStatus('loaded')}
+            onError={handleError}
+            className={`w-full h-auto object-cover block transition-opacity duration-200 ${
+              status === 'loaded' ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        )}
+      </div>
+
+      {status !== 'error' && (
+        <button
+          type="button"
+          onClick={handleManualReload}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f4f4f4] hover:bg-neutral-200/80 border border-neutral-200 text-neutral-600 hover:text-[#0d0d0d] text-[11px] font-medium transition-colors cursor-pointer"
+        >
+          <RefreshCw className={`w-3 h-3 ${status === 'loading' ? 'animate-spin' : ''}`} />
+          <span>사진이 안 보이면 새로고침</span>
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const StepChat2: React.FC<StepChat2Props> = ({
   gender = 'female',
   imageType = 'A',
@@ -150,6 +242,13 @@ export const StepChat2: React.FC<StepChat2Props> = ({
 
   // Stimulus image uses link-assigned gender
   const stimulusImageUrl = getStimulusImageUrl(chatGender, imageType);
+
+  // 대화 시작 시 자극물 사진을 백그라운드에서 미리 로드(캐싱)해 사진 공개 시 지연·누락 최소화
+  useEffect(() => {
+    if (!stimulusImageUrl) return;
+    const preloader = new window.Image();
+    preloader.src = stimulusImageUrl;
+  }, [stimulusImageUrl]);
 
   const MIN_CHAT_CHARS = 5;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -818,18 +917,8 @@ export const StepChat2: React.FC<StepChat2Props> = ({
                   <p className="whitespace-pre-wrap">{cleanText}</p>
                 </div>
 
-                {/* Image Stimulus */}
-                {msg.imageUrl && (
-                  <div className="pt-1">
-                    <div className="relative w-full max-w-[175px] sm:max-w-[195px] rounded-2xl overflow-hidden border border-neutral-200 bg-[#f4f4f4]">
-                      <img
-                        src={msg.imageUrl}
-                        alt="AI 모습"
-                        className="w-full h-auto object-cover block"
-                      />
-                    </div>
-                  </div>
-                )}
+                {/* Image Stimulus (with standalone reload & error recovery) */}
+                {msg.imageUrl && <StimulusPhotoCard imageUrl={msg.imageUrl} />}
               </div>
             </div>
           );
