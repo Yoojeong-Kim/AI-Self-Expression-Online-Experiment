@@ -5,22 +5,51 @@ import { callOpenAIWithRotation, OpenAIMessage } from '@/lib/openai';
 // Fast Flash models first, Pro model as backup for Gemini fallback
 const MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-pro-latest'];
 
-// Helper to clean nickname (e.g. "유정이라고 해봐" -> "유정", "지우야" -> "지우")
+// Helper to clean nickname (e.g. "유정이라고 해봐" -> "유정", "나는 그냥 친구로 불러줘" -> "친구")
 function cleanNickname(input: string): string {
   let cleaned = (input || '').trim();
-  cleaned = cleaned.replace(/^(내 이름은|내 별명은|나를|날|그냥)\s*/g, '');
-  cleaned = cleaned.replace(/(이라고|라고)\s*(해봐|불러|불러줘|해|해주면 돼|할래).*$/g, '');
+  if (
+    /^(아무렇게나|아무거나|편한\s*대로|맘대로|마음대로|상관\s*없|없어|없음|익명|너|그냥\s*친구|친구로)/.test(
+      cleaned
+    ) ||
+    /(아무렇게나|아무거나|친구로)\s*(불러|해)/.test(cleaned)
+  ) {
+    return '친구';
+  }
+  cleaned = cleaned.replace(/^(내 이름은|내 별명은|나는 그냥|나는|난|나를|날|그냥)\s*/g, '');
+  cleaned = cleaned.replace(/(이라고|라고|으로|로)\s*(해봐|불러|불러줘|해|해주면 돼|할래).*$/g, '');
   cleaned = cleaned.replace(/(이야|야|이다|입니다|이에용|얌)$/g, '');
   cleaned = cleaned.trim();
-  return cleaned || '친구';
+  if (!cleaned || cleaned.length > 10 || /불러|아무|상관/.test(cleaned)) {
+    return '친구';
+  }
+  return cleaned;
 }
 
-// Sanitizer to strip any leaked meta-instructions or chain-of-thought prefixes
+// 한글 받침 유무에 맞춰 자연스러운 호칭('아'/'야') 생성 (영어/숫자 끝글자는 조사 생략)
+function formatVocative(name: string): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return '친구야';
+  const lastChar = trimmed[trimmed.length - 1];
+  const code = lastChar.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const hasBatchim = (code - 0xac00) % 28 !== 0;
+    return hasBatchim ? `${trimmed}아` : `${trimmed}야`;
+  }
+  return trimmed;
+}
+
+// Sanitizer to strip any leaked meta-instructions, chain-of-thought prefixes, or ChatGPT-style markdown
 function sanitizeAIReply(rawText: string): string {
   let text = (rawText || '').trim();
 
   // 0. Unescape literal '\n' if LLM returned it as text
   text = text.replace(/\\n/g, '\n');
+
+  // 0.5. Strip markdown formatting (**bold**, __underline__, ### headings) so raw asterisks never appear in chat bubbles
+  text = text.replace(/\*\*([^*]+)\*\*/g, '$1');
+  text = text.replace(/__([^_]+)__/g, '$1');
+  text = text.replace(/^#{1,4}\s+/gm, '');
 
   // 1. Remove inline leaked "규칙: ... (응원|마무리|금지|문장|구어체|질문)." patterns
   text = text.replace(
@@ -86,7 +115,7 @@ function enforceChapterTransitionReply(
       return false;
     }
     if (
-      /전반적인\s*기분|기분이나\s*마음\s*상태|마음속\s*고민|고민거리가\s*있다면|성별은\s*뭐야|어떻게\s*생겼는지|이어지는\s*설문|다음\s*화면에서/.test(
+      /전반적인\s*기분|기분이나\s*마음\s*상태|마음속\s*고민|고민거리가\s*있다면|성별은\s*뭐야|어떻게\s*생겼는지|이어지는\s*설문|다음\s*화면에서|창\s*닫|일정량\s*대화가|대화\s*완료|잘\s*지내|잘\s*자|다음에\s*또\s*(봐|보자|얘기|이야기)|나중에\s*또\s*(봐|보자|얘기|이야기)|\d+\s*턴/.test(
         s
       )
     ) {
@@ -99,14 +128,15 @@ function enforceChapterTransitionReply(
   return `${wrapUp}\n\n${exactNextQuestion}`;
 }
 
-// 진행 중인 턴(아직 라운드 종료 전)에 AI가 실수로 작별 인사나 "닫고 나가면 돼" 같은 잘못된 종료 안내를 뱉는 것을 코드 레벨에서 차단
+// 진행 중인 턴(아직 라운드 종료 전)에 AI가 실수로 작별 인사나 시스템 턴수 언급, 잘못된 종료 안내를 뱉는 것을 코드 레벨에서 차단
 function stripPrematureGoodbye(
   rawText: string,
   userMessage: string,
-  stage: string
+  stage: string,
+  historyText: string
 ): string {
   const goodbyeRegex =
-    /잘\s*자|잘\s*지내|굿나잇|나중에\s*또\s*(얘기|이야기|대화|봐|보자|연락)|다음에\s*또\s*(얘기|이야기|대화|봐|보자)|그럼\s*이만|이제\s*(쉬어|자러|그만|끝내)|푹\s*자고|좋은\s*꿈|닫고\s*나가|그냥\s*나가면|창을?\s*닫으면|안녕[!~ㅎㅋ\s]*$/;
+    /잘\s*자|잘\s*지내|굿나잇|나중에\s*또\s*(얘기|이야기|대화|봐|보자|연락)|다음에\s*또\s*(얘기|이야기|대화|봐|보자)|그럼\s*이만|이제\s*(쉬어|자러|그만|끝내)|푹\s*자고|좋은\s*꿈|닫고\s*나가|그냥\s*나가면|창을?\s*닫으면|안녕[!~ㅎㅋ\s]*$|\d+\s*턴/;
 
   const pieces = (rawText || '')
     .split(/(?<=[.!?？！])\s+|\n+/)
@@ -116,30 +146,42 @@ function stripPrematureGoodbye(
   const filtered = pieces.filter((s) => !goodbyeRegex.test(s));
   let result = filtered.join(' ').trim();
 
-  // 사용자가 대화 종료/나가기 방법을 물어봤는데 '버튼' 안내가 누락됐다면 필수 안내 강제 포함
+  // 사용자가 명확히 '채팅/대화/설문 종료 방법이나 남은 시간'을 물어봤을 때만 버튼 안내 포함
+  // (일상 표현인 '밖에 나가다', '지나가다', '과제 끝내다', '일 그만두다' 등에서는 절대 오작동하지 않도록 정밀 매칭)
   const userAskedExit =
-    /끝내|언제\s*끝|어떻게\s*끝|종료|나가|닫고|그만\s*(하|할|둘)|몇\s*턴|얼마나\s*더/.test(
+    /(?:이거|채팅|대화|설문|조사|실험).{0,10}(?:언제\s*(?:끝|까지)|어떻게\s*(?:끝|종료|나가)|그만|종료|계속\s*해야|해야\s*(?:해|돼|됨|하나|하니|할까))|(?:언제(?:쯤)?\s*(?:대화\s*)?끝나|언제까지\s*(?:대화|해야)|어떻게\s*(?:끝내|종료|나가)|창(?:을)?\s*닫고|대화\s*(?:끝내|종료|그만|끝\b)|그만\s*대화|채팅\s*(?:끝내|종료|그만)|몇\s*턴|몇\s*번\s*더|얼마나\s*더\s*(?:대화|해야|남)|시간.{0,6}남았|일정량.{0,8}(?:채워|남))/.test(
       userMessage || ''
     );
+
   if (userAskedExit && !result.includes('버튼')) {
     const exitGuide =
-      '그냥 창 닫고 나가면 안 돼! 우리 조금만 더 이야기해서 일정량 대화가 채워지면 아래에 대화 완료 버튼이 자동으로 뜰 거야 ㅎㅎ';
+      "창 닫지 말고 조금만 더 이야기해줘! 일정량 대화가 채워지면 화면 아래에 '대화 완료하기' 버튼이 자동으로 뜰 거야 ㅎㅎ";
     result = result ? `${exitGuide} ${result}` : exitGuide;
   }
 
-  // 작별 인사가 제거되어 빈 문장이 됐을 때만 현재 주제를 자연스럽게 잇는 부드러운 평서문 보강
-  // (평소 응답에는 절대로 무관한 다른 주제 질문을 덧붙이지 않음!)
+  // 작별 인사가 제거되어 빈 문장이 됐거나 지나치게 짧아졌을 때만 중복 없이 부드러운 평서문 1개 보강
   const hadGoodbye = filtered.length < pieces.length;
-  if (!result) {
-    result =
-      stage === 'photo_feedback'
-        ? 'ㅋㅋㅋ 그래도 아직 나랑 얘기할 시간 남았잖아! 사진 보면서 들었던 생각이나 평소 스타일도 편하게 얘기해줘 ㅎㅎ'
-        : 'ㅋㅋㅋ 그래도 아직 나랑 얘기할 시간 남았잖아! 방금 하던 이야기 조금만 더 편하게 들려줘 ㅎㅎ';
-  } else if (hadGoodbye && !userAskedExit) {
-    result =
-      stage === 'photo_feedback'
-        ? `${result} 사진이나 평소 스타일 이야기도 편하게 더 들려줘 ㅎㅎ`
-        : `${result} 방금 이야기 편하게 조금 더 들려줘 ㅎㅎ`;
+  if (!result || (hadGoodbye && !userAskedExit && result.length < 28)) {
+    const photoContinuations = [
+      '사진 보면서 들었던 생각이나 평소 스타일도 편하게 얘기해줘 ㅎㅎ',
+      '너는 평소에 어떤 분위기나 옷 스타일 선호하는지도 궁금해, 편하게 들려줘!',
+      '사진 찍을 때 너만의 취향이나 좋아하는 각도 있으면 공유해줘 ㅋㅋㅋ',
+      '조금만 더 이야기 나누면 금방 마무리되니까 편하게 이어가 보자 ㅎㅎ',
+    ];
+    const roundContinuations = [
+      '방금 하던 이야기 조금만 더 편하게 들려줘 ㅎㅎ',
+      '요즘 제일 신경 쓰이는 부분이나 떠오르는 생각도 편하게 얘기해줘!',
+      '조금만 더 이야기 나누면 곧 마무리되니까 편하게 네 생각 더 들려줘 ㅎㅎ',
+      '다른 사소한 일상 이야기라도 좋으니까 편하게 털어놔줘!',
+    ];
+    const pool = stage === 'photo_feedback' ? photoContinuations : roundContinuations;
+    const picked = pool.find((line) => !historyText.includes(line.slice(0, 14))) || pool[0];
+
+    if (!result) {
+      result = `ㅋㅋㅋ 그래도 아직 나랑 얘기할 시간 조금 남았잖아! ${picked}`;
+    } else {
+      result = `${result} ${picked}`;
+    }
   }
 
   return result;
@@ -313,8 +355,9 @@ ${photoLocationRules}
     const systemInstruction = `너는 ${userCleanName}(만 ${age}세, ${occupation})의 가장 친하고 편안한 동갑내기 절친이야.
 100% 자연스러운 또래 친구의 반말 구어체('안녕!', '진짜?', '~했어?', '~인 것 같아', '~잖아', '완전', 'ㅎㅎ')만 사용하고, 존댓말(~요, ~습니다)은 절대 쓰지 마.
 과도하고 억지스러운 'ㅠㅠ'는 쓰지 말고 상황에 맞게 진솔하게 대화해.
-카톡을 보내듯 2~3문장의 완성된 문장으로 답장해.
-절대로 '현재 단계:', '규칙:', '지침:' 같은 설명이나 머리말을 출력하지 말고 오직 친구에게 보내는 순수 대사만 출력해.
+카톡을 보내듯 2~3문장의 완성된 평문으로만 답장해.
+절대로 '**굵은 글씨**', 번호 목록('1. ... 2. ... 3. ...'), 글머리 기호('- ') 같은 설명서/챗GPT식 마크다운 서식을 쓰지 마!
+절대로 '현재 단계:', '규칙:', '지침:' 같은 머리말이나 '5턴', '6턴', '턴 수', '1라운드', '라운드' 같은 시스템 내부 용어를 사용자에게 말하지 마! 오직 친구에게 보내는 순수 대사만 출력해.
 
 [🚨대화 기억 유지 및 중복 질문 절대 금지 지침 - 최우선🚨]
 - 아래에 전달되는 전체 대화 기록(처음부터 지금까지의 모든 메시지)을 반드시 꼼꼼히 읽고 기억해!
@@ -323,13 +366,12 @@ ${photoLocationRules}
 
 [🚨작별 인사·임의 종료 절대 금지 & 종료 방법 질문 시 필수 안내 지침 - 최우선🚨]
 - 절대로 "그냥 대화 닫고 나가면 돼", "잘 지내!", "그럼 나중에 또 이야기하자!", "다음에 또 봐!", "잘 자!", "푹 자!", "좋은 꿈 꿔!", "그럼 이만!", "안녕!" 같은 작별 인사나 창을 닫으라는 말을 절대 하지 마!
-- 만약 상대방이 "대화 끝내고 싶어", "어떻게 끝내?", "언제 끝나?", "어떻게 나가?", "그만하고 싶어" 등 종료 방법이나 시점을 물어보면:
-  * 절대로 그냥 닫고 나가라고 하거나 작별 인사를 하지 말고, 반드시 아래처럼 안내해 줘:
-    "그냥 창 닫고 나가면 안 돼! 우리 조금만 더 이야기해서 일정량 대화가 채워지면 화면 아래에 '대화 완료하기' 버튼이 자동으로 뜰 거야 ㅎㅎ"
-  * 그리고 아직 5턴 미만이면 자연스럽게 현재 주제를 이어가는 부드러운 한마디를 덧붙여 줘!
-- 상대방이 "피곤해", "자야지", "할 말 없어", "그만할래" 처럼 대화를 끝내려는 듯이 말하더라도:
-  * 아직 5턴 미만(1~4턴)이면 절대로 작별 인사를 하지 말고, 가볍게 공감한 뒤 부드러운 평서문으로 대화를 이어가야 해!
-  * 5턴 이상이라면 작별 인사("잘 자!", "잘 지내!", "나중에 또 보자!") 대신, 라운드 마무리 1문장 + [ROUND_NEXT]로 다음 라운드로 넘어가야 해!
+- 오직 상대방이 명확하게 **이 채팅/대화 자체를 끝내는 방법이나 남은 시간**을 물을 때("이 대화 언제 끝나?", "채팅 어떻게 끝내?", "대화 그만하고 싶어" 등)에만 아래처럼 안내해 줘:
+  * "창 닫지 말고 조금만 더 이야기해줘! 일정량 대화가 채워지면 화면 아래에 '대화 완료하기' 버튼이 자동으로 뜰 거야 ㅎㅎ"
+  * 🚨주의: "밖에 나가려고", "시간이 빨리 지나가", "과제 끝내고", "일을 그만둘거야" 같은 일상 표현에서는 절대 종료 안내 문구를 쓰지 마! 또한 이번 턴이 라운드 마무리 턴이라면 종료 안내 문구를 쓰지 마!
+- 상대방이 "피곤해", "자야지", "할 말 없어", "이만 가볼게" 처럼 대화를 끝내려는 듯이 말하더라도:
+  * 아직 대화가 더 남았을 때는 절대로 작별 인사를 하거나 '5턴' 같은 시스템 용어를 말하지 말고, 가볍게 공감한 뒤 부드러운 평서문으로 대화를 이어가야 해!
+  * 마무리 가능한 턴이라면 작별 인사("잘 자!", "잘 지내!", "나중에 또 보자!") 대신, 따뜻한 마무리 1문장 + [ROUND_NEXT]로 다음 단계로 넘어가야 해!
 
 [🚨사진 장소 및 배경 질문 시 필수 대응 지침🚨]
 ${photoLocationRules}
@@ -470,7 +512,7 @@ ${stageContext}`;
     // 3. 최악의 모든 API 실패 시 자연스러운 Fallback 대사
     // =========================================================================
     if (!replyText) {
-      replyText = `응응, ${userCleanName}아 이야기해 줘서 고마워! 네 마음 다 느껴진다 ㅎㅎ`;
+      replyText = `응응, ${formatVocative(userCleanName)} 이야기해 줘서 고마워! 네 마음 다 느껴진다 ㅎㅎ`;
       successModel = 'fallback';
     }
 
@@ -494,8 +536,12 @@ ${stageContext}`;
         chapterDefaultWrapUp
       );
     } else if (isChatRoundStage && !isRoundComplete) {
-      // 아직 챕터 진행 중일 때: 임의 작별 인사·잘못된 종료 안내만 차단 (불필요한 타주제 질문 강제 삽입 금지!)
-      replyText = stripPrematureGoodbye(replyText, trimmedMsg, stage);
+      // 아직 챕터 진행 중일 때: 임의 작별 인사·턴수 누출·실제 종료 문의만 정밀 처리
+      const fullHistText = rawHistory
+        .filter((m) => m.role === 'assistant')
+        .map((m) => m.content)
+        .join(' ');
+      replyText = stripPrematureGoodbye(replyText, trimmedMsg, stage, fullHistText);
     }
 
     return NextResponse.json({

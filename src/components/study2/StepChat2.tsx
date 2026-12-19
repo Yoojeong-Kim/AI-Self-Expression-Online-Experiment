@@ -55,14 +55,51 @@ const ROUND3_WORRY_OPTIONS = [
   { emoji: '🔒', label: '마음 한구석에 있는 나만의 고민' },
 ];
 
-// 호칭 정제 함수 (예: "유정이라고 해봐" -> "유정")
+// 호칭 정제 함수 (예: "유정이라고 해봐" -> "유정", "나는 그냥 친구로 불러줘" -> "친구")
 function cleanNicknameClient(raw: string): string {
   let cleaned = (raw || '').trim();
-  cleaned = cleaned.replace(/^(내 이름은|내 별명은|나를|날|그냥)\s*/g, '');
-  cleaned = cleaned.replace(/(이라고|라고)\s*(해봐|불러|불러줘|해|해주면 돼|할래).*$/g, '');
+  if (
+    /^(아무렇게나|아무거나|편한\s*대로|맘대로|마음대로|상관\s*없|없어|없음|익명|너|그냥\s*친구|친구로)/.test(
+      cleaned
+    ) ||
+    /(아무렇게나|아무거나|친구로)\s*(불러|해)/.test(cleaned)
+  ) {
+    return '친구';
+  }
+  cleaned = cleaned.replace(/^(내 이름은|내 별명은|나는 그냥|나는|난|나를|날|그냥)\s*/g, '');
+  cleaned = cleaned.replace(/(이라고|라고|으로|로)\s*(해봐|불러|불러줘|해|해주면 돼|할래).*$/g, '');
   cleaned = cleaned.replace(/(이야|야|이다|입니다|이에용|얌)$/g, '');
   cleaned = cleaned.trim();
-  return cleaned || '친구';
+  if (!cleaned || cleaned.length > 10 || /불러|아무|상관/.test(cleaned)) {
+    return '친구';
+  }
+  return cleaned;
+}
+
+// 한글 받침 유무에 맞춰 자연스러운 호칭('아'/'야') 생성 (영어/숫자 끝글자는 조사 생략)
+function formatVocativeClient(name: string): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return '친구야';
+  const lastChar = trimmed[trimmed.length - 1];
+  const code = lastChar.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const hasBatchim = (code - 0xac00) % 28 !== 0;
+    return hasBatchim ? `${trimmed}아` : `${trimmed}야`;
+  }
+  return trimmed;
+}
+
+// 한글 받침 유무에 맞춰 '~이구나'/'~구나' 생성
+function formatIgunaClient(word: string): string {
+  const trimmed = (word || '').trim();
+  if (!trimmed) return '그렇구나';
+  const lastChar = trimmed[trimmed.length - 1];
+  const code = lastChar.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    const hasBatchim = (code - 0xac00) % 28 !== 0;
+    return hasBatchim ? `${trimmed}이구나` : `${trimmed}구나`;
+  }
+  return `${trimmed}이구나`;
 }
 
 // 라운드 전환 시 [대화 매듭 문장] + \n\n + [다음 라운드 선택지와 100% 동일한 고정 질문] 을 보장하는 함수
@@ -94,7 +131,8 @@ function formatRoundTransitionReply(
         !s.includes('？') &&
         !/(알려줘|들려줘|공유해줘|얘기해줘|얘기해\s*줘|이야기해줘|이야기해\s*줘|말해줘|말해\s*줘|추천해줘)[.!~ㅎㅋ\s]*$/.test(
           s
-        )
+        ) &&
+        !/창\s*닫|일정량\s*대화가|대화\s*완료|잘\s*지내|잘\s*자|\d+\s*턴/.test(s)
     );
 
   const wrapUp = closingOnly.length > 0 ? closingOnly.join(' ') : defaultWrapUp;
@@ -468,7 +506,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     const aiMsg: ChatMessage = {
       id: 'ai-ask-occ-' + Date.now(),
       sender: 'ai',
-      text: `좋아, ${cleaned}아! 반가워 ㅎㅎ 요즘은 주로 뭐 하면서 지내?`,
+      text: `좋아, ${formatVocativeClient(cleaned)}! 반가워 ㅎㅎ 요즘은 주로 뭐 하면서 지내?`,
       timestamp: nowStr,
     };
 
@@ -501,7 +539,7 @@ export const StepChat2: React.FC<StepChat2Props> = ({
     const aiTopicMsg: ChatMessage = {
       id: 'ai-topic-q-' + Date.now(),
       sender: 'ai',
-      text: `오 ${cleanOcc}이구나! 너에 대해 더 많이 알아가고 싶어 ㅎㅎ\n오늘 나랑 어떤 이야기 나눠볼까? 편하게 골라줘!`,
+      text: `오 ${formatIgunaClient(cleanOcc)}! 너에 대해 더 많이 알아가고 싶어 ㅎㅎ\n오늘 나랑 어떤 이야기 나눠볼까? 편하게 골라줘!`,
       timestamp: nowStr,
     };
     setMessages((prev) => [...prev, userMsg, aiTopicMsg]);
